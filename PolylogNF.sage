@@ -775,7 +775,7 @@ def imagquad_stable_depth4_locus_refined_0(p,prec,c3,c4):
     """
 
     Kp = Qp(p,prec)
-    Ln_series = precompute_Ln_series
+    Ln_series = precompute_Ln_series(4,p,prec)
 
     pairs = []
     for (z1,z2) in imagquad_stable_depth2_locus_refined_0(p,prec):
