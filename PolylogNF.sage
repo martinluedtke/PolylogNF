@@ -1001,11 +1001,25 @@ def realquad_integral_depth2_locus(p,prec):
 
     """
 
-    _,L2 = Ln_functions(2,p,prec)
+    # original (slow, uses Ln_functions which recomputes polylog each time):
+    # _,L2 = Ln_functions(2,p,prec)
+    # locus = []
+    # for (z1,z2) in realquad_integral_depth1_locus(p,prec):
+    #     if L2(z1) == 0 and L2(z2) == 0:
+    #         locus.append((z1,z2))
+    # return locus
+
+    # optimized: precompute L2 power series per residue disc
+    Kp = Qp(p,prec)
+    L2_series = precompute_Ln_series(2,p,prec)[2]
     locus = []
-    # check which points in the depth 1 locus also satisfy the depth 2 equations
     for (z1,z2) in realquad_integral_depth1_locus(p,prec):
-        if L2(z1) == 0 and L2(z2) == 0:
+        L2_vals = []
+        for z in [z1,z2]:
+            residue = lift(z)%p
+            ζ_z = Kp.teichmuller(z)
+            L2_vals.append(eval_poly(L2_series[residue], (z-ζ_z)/p).add_bigoh(prec))
+        if L2_vals[0] == 0 and L2_vals[1] == 0:
             locus.append((z1,z2))
     return locus
 
@@ -1043,10 +1057,27 @@ def realquad_integral_depth4_locus(p,prec,c41,c42):
 
     """
 
-    _,_,L3,L4 = Ln_functions(4,p,prec)
+    # original (slow, uses Ln_functions which recomputes polylog each time):
+    # _,_,L3,L4 = Ln_functions(4,p,prec)
+    # locus = []
+    # for (z1,z2) in realquad_integral_depth2_locus(p,prec):
+    #     if L4(z1)+L4(z2) == c41*log(z1)*(L3(z1)-L3(z2)) and L4(z1)-L4(z2) == c42*log(z1)*(L3(z1)+L3(z2)):
+    #         locus.append((z1,z2))
+    # return locus
+
+    # optimized: precompute L3, L4 power series per residue disc
+    Kp = Qp(p,prec)
+    Ln_series = precompute_Ln_series(4,p,prec)
+    L3_series = Ln_series[3]
+    L4_series = Ln_series[4]
     locus = []
     for (z1,z2) in realquad_integral_depth2_locus(p,prec):
-        if L4(z1)+L4(z2) == c41*log(z1)*(L3(z1)-L3(z2)) and L4(z1)-L4(z2) == c42*log(z1)*(L3(z1)+L3(z2)):
+        zs = [z1,z2]
+        residues = [lift(z)%p for z in zs]
+        ζs = [Kp.teichmuller(z) for z in zs]
+        L3_vals = [eval_poly(L3_series[residues[i]], (zs[i]-ζs[i])/p).add_bigoh(prec) for i in range(2)]
+        L4_vals = [eval_poly(L4_series[residues[i]], (zs[i]-ζs[i])/p).add_bigoh(prec) for i in range(2)]
+        if L4_vals[0]+L4_vals[1] == c41*log(z1)*(L3_vals[0]-L3_vals[1]) and L4_vals[0]-L4_vals[1] == c42*log(z1)*(L3_vals[0]+L3_vals[1]):
             locus.append((z1,z2))
     return locus
 
