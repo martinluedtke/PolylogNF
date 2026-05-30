@@ -600,6 +600,7 @@ def imagquad_stable_depth3_locus_refined_1(p,prec):
             pairs.append((ζ,ζ))
     return pairs
 
+
 def imagquad_stable_depth3_locus_refined_0(p,prec,c3):
     """
     Compute the depth-3 refined Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,PL,3}^{(0)}
@@ -641,6 +642,7 @@ def imagquad_stable_depth3_locus_refined_0(p,prec,c3):
             pairs.append((z1,z2))
 
     return pairs
+
 
 def imagquad_stable_depth3_locus_refined_infty(p,prec,c3):
     """
@@ -744,7 +746,6 @@ def imagquad_stable_depth4_locus_refined_1(p,prec):
         if ζ_survives:
             pairs.append((ζ,ζ))
     return pairs
-
 
 
 def imagquad_stable_depth4_locus_refined_0(p,prec,c3,c4):
@@ -1009,6 +1010,10 @@ def realquad_integral_depth2_locus(p,prec):
     return locus
 
 
+# locus in depth 3 is the same as in depth 2
+realquad_integral_depth3_locus = realquad_integral_depth2_locus
+
+
 def realquad_integral_depth4_locus(p,prec,c41,c42):
     """
     Compute the depth-4 Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{∅,PL,4}
@@ -1018,7 +1023,8 @@ def realquad_integral_depth4_locus(p,prec,c41,c42):
     They can be computed from known solutions using 
     ``realquad_integral_depth4_coeffs_from_known_sol``.
     They only case where there are actual integral points is K = ℚ(√5).
-    The coefficients in this case can be computed via ``Qsqrt5_coeffs``.
+    The coefficients in this case can be computed via ``Qsqrt5_integral_coeffs``.
+    For K = ℚ(√2) the coefficients can be computed via ``Qsqrt2_integral_coeffs``.
 
     Equations:
         log(z₁) + log(z₂) = 0
@@ -1065,7 +1071,8 @@ def realquad_integral_depth4_coeffs_from_known_sol(z1,z2):
     c42 = (L4(z1) - L4(z2))/(log(z1)*(L3(z1) + L3(z2)))
     return [c41, c42]
 
-def Qsqrt5_coeffs(p,prec):
+
+def Qsqrt5_integral_coeffs(p,prec):
     """
     Compute the coefficients c_{4,1},c_{4,2} in the depth-4 equations
     for X(O_K ⊗ ℤₚ)_{S,PL,4} for K = ℚ(√5), S=∅. 
@@ -1114,6 +1121,27 @@ def check_Qsqrt5_period_conjecture(p,prec=10):
     return (L3z1 + L3z2 != 0 and L3z1 - L3z2 != 0)
 
 
+def Qsqrt2_integral_coeffs(p,prec):
+    """
+    Compute the coefficients c_{4,1},c_{4,2} in the depth-4 equations
+    for X(O_K ⊗ ℤₚ)_{S,PL,4} for K = ℚ(√2), S=∅. 
+    These are needed as input for ``realquad_integral_depth4_locus``.
+
+    The coefficients appear also in the equations for the (1)-refined depth-4 locus
+    for the larger set S' = {(√2)} and can be computed via ``Qsqrt2_depth4_refined_1_coeffs``.
+
+    INPUT:
+        - ``p`` --  a prime
+        - ``prec`` -- p-adic precision
+    
+    OUTPUT: the list of p-adic coefficients [c_{4,1},c_{4,2}]
+    
+    """
+
+    c42,c48,c44,c49 = Qsqrt2_depth4_refined_1_coeffs(p,prec)
+    return c42,c44
+
+
 
 ############# K real quadratic, S Galois-stable of size 1 #################
 
@@ -1160,6 +1188,7 @@ def realquad_stable_depth2_locus(p,prec,c2):
                 print(double_roots,L) # debug
             pairs += [(ζ1+p*s1,ζ2+p*s2) for (s1,s2) in L]
     return pairs
+
 
 def realquad_stable_depth4_locus(p,prec,c2,c4):
     """
@@ -1517,7 +1546,7 @@ def realquad_stable_depth4_refined_1_coeffs_from_known_sols_1(sols):
     """
     Compute the coefficients c_{4,2}, c_{4,8} in the first depth-4 function
     for X(O_K ⊗ ℤₚ)_{S,PL,4}^{(1)} for K real quadratic and S Galois-stable of size 1.
-    The coefficients form part of the input of ``realquad_stable_depth4_refined_1_locus``.
+    The coefficients form part of the input of ``realquad_stable_depth4_locus_refined_1``.
 
     The equation is
         L₄(z₁) + L₄(z₂) = c₄₂ log(z₁) (L₃(z₁) - L₃(z₂)) + c₄₈ log(z₁)^2 L₂(z₁).
@@ -1548,7 +1577,7 @@ def realquad_stable_depth4_refined_1_coeffs_from_known_sols_2(sols):
     """
     Compute the coefficients c_{4,4}, c_{4,9} in the second depth-4 function
     for X(O_K ⊗ ℤₚ)_{S,PL,4}^{(1)} for K real quadratic and S Galois-stable of size 1.
-    The coefficients form part of the input of ``realquad_stable_depth4_refined_1_locus``.
+    The coefficients form part of the input of ``realquad_stable_depth4_locus_refined_1``.
 
     The equation is
         L₄(z₁) - L₄(z₂) = c₄₄ log(z₁) (L₃(z₁) + L₃(z₂)) + c₄₉ log(z₁)^2 L₂(z₁).
@@ -1579,7 +1608,7 @@ def Qsqrt2_depth4_refined_1_coeffs(p,prec):
     """
     Compute the coefficients c_{4,2},c_{4,8},c_{4,4},c_{4,9} in the depth-4 equations
     for X(O_K ⊗ ℤₚ)_{S,PL,4}^{(1)} for K = ℚ(√2), S={(√2)}. 
-    These are needed as input for ``realquad_stable_depth4_refined_1_locus``.
+    These are needed as input for ``realquad_stable_depth4_locus_refined_1``.
 
     The coefficients are computed using 
     ``realquad_stable_depth4_refined_1_coeffs_from_known_sols_1`` and
