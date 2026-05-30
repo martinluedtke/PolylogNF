@@ -1001,15 +1001,6 @@ def realquad_integral_depth2_locus(p,prec):
 
     """
 
-    # original (slow, uses Ln_functions which recomputes polylog each time):
-    # _,L2 = Ln_functions(2,p,prec)
-    # locus = []
-    # for (z1,z2) in realquad_integral_depth1_locus(p,prec):
-    #     if L2(z1) == 0 and L2(z2) == 0:
-    #         locus.append((z1,z2))
-    # return locus
-
-    # optimized: precompute L2 power series per residue disc
     Kp = Qp(p,prec)
     L2_series = precompute_Ln_series(2,p,prec)[2]
     locus = []
@@ -1895,6 +1886,26 @@ def Qzeta8_depth2_locus(p,prec):
 
 
 ############# helper functions #################
+
+def S_unit_solutions(K,S):
+    """
+    Computes the list of solutions to the S-unit equation in the number field K.
+    Essentially a wrapper around ``solve_S_unit_equation`` which returns all solutions
+    as a list instead of pairs (x,y) with x+y=1.
+
+    """
+
+    from sage.rings.number_field.S_unit_solver import solve_S_unit_equation
+
+    s_unit_sol_pairs = solve_S_unit_equation(K,S,include_exponents=False)
+    s_unit_sols = []
+    for z,_ in s_unit_sol_pairs:
+        if z == 1/2:
+            s_unit_sols.append(z)
+        else:
+            s_unit_sols += [z,1-z]
+    return s_unit_sols
+
 
 def S3_orbit(z):
     # {2,-1,1/2} and {ζ_6, ζ_6^{-1}} are orbits with nontrivial S3-stabiliser
