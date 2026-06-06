@@ -1277,11 +1277,12 @@ def realquad_stable_depth4_locus(p, prec, c2, c4, depth2_locus=None, Parallel=Fa
                     Useful when the same ``c2`` is reused for both
                     ``realquad_stable_depth2_locus`` and
                     ``realquad_stable_depth4_locus``.
-        - ``Parallel`` -- (default: ``False``) controls the ``Parallel``
-                    argument passed to the internal fallback call
-                    ``realquad_stable_depth2_locus(p, prec, c2, Parallel=Parallel)``
-                    when ``depth2_locus`` is ``None``. Ignored if
-                    ``depth2_locus`` is provided.
+        - ``Parallel`` -- (default: ``False``) has two effects:
+                    (1) when ``depth2_locus`` is ``None``, it is forwarded to
+                    the internal fallback ``realquad_stable_depth2_locus(p, prec, c2, Parallel=Parallel)``;
+                    (2) it distributes the per-pair depth-4 check loop over
+                    all available CPUs using sage's ``@parallel`` decorator.
+                    Effect (1) is ignored if ``depth2_locus`` is provided.
 
     OUTPUT: the list of pairs (z1,z2) in X(ℤₚ) × X(ℤₚ) satisfying the equations
 
@@ -1290,29 +1291,33 @@ def realquad_stable_depth4_locus(p, prec, c2, c4, depth2_locus=None, Parallel=Fa
     if depth2_locus is None:
         depth2_locus = realquad_stable_depth2_locus(p, prec, c2, Parallel=Parallel)
     L1,L2,L3,L4 = Ln_functions(4,p,prec)
-    pairs = []
-    for (z1,z2) in depth2_locus:
+
+    def _check(z1, z2):
         logz1 = log(z1); logz2 = log(z2)
         L2z1 = L2(z1)
         L3z1 = L3(z1); L3z2 = L3(z2)
         L4z1 = L4(z1); L4z2 = L4(z2)
-        # check first depth 4 equation
         eq1_holds = 2*L4z1+2*L4z2 == \
               c4[0]*(logz1+logz2)*(L3z1+L3z2) \
             + c4[1]*(logz1-logz2)*(L3z1-L3z2) \
             + c4[2]*(logz1^2-logz2^2)*L2z1
         if not eq1_holds:
-            continue
-        # check second depth 4 equation
+            return None
         eq2_holds = 2*L4z1-2*L4z2 == \
               c4[3]*(logz1-logz2)*(L3z1+L3z2) \
             + c4[4]*(logz1+logz2)*(L3z1-L3z2) \
             + c4[5]*(logz1-logz2)^2*L2z1 \
             + c4[6]*(logz1+logz2)^2*L2z1
-        # include (z1,z2) in locus if both equations are satisfied
-        if eq2_holds:
-            pairs.append((z1,z2))
-    return pairs
+        return (z1, z2) if eq2_holds else None
+
+    if not Parallel:
+        return [r for r in (_check(z1, z2) for (z1, z2) in depth2_locus) if r is not None]
+
+    import os
+    @parallel(ncpus=os.cpu_count())
+    def _check_par(z1, z2):
+        return _check(z1, z2)
+    return [r for _, r in _check_par([(z1, z2) for (z1, z2) in depth2_locus]) if r is not None]
 
 
 
@@ -1320,10 +1325,10 @@ def realquad_stable_depth4_locus(p, prec, c2, c4, depth2_locus=None, Parallel=Fa
 
 #------------ refined CK loci -----------------
 
-def realquad_stable_depth2_locus_refined_1(p,prec,c2):
+def realquad_stable_depth2_locus_refined_1(p, prec, c2, Parallel=False):
     """
     Compute the depth-2 refined Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2}^{(1)}
-    for K real quadratic and S Galois-stable of size 1.
+    for K real quadratic, S Galois-stable of size 1.
 
     Equations:
         log(z₁) + log(z₂) = 0
@@ -1333,14 +1338,17 @@ def realquad_stable_depth2_locus_refined_1(p,prec,c2):
     The p-adic coefficient c₂ can be computed from a known solution using
     ``realquad_stable_depth2_coeff_from_known_sol``.
     In the case K = ℚ(√2), S = {(√2)} one can use ``Qsqrt2_depth2_coeff``.
-    
+
     INPUT:
         - ``p`` --  a prime
         - ``prec`` -- p-adic precision
         - ``c2`` -- the p-adic coefficient in the depth-2 equation
-    
-    OUTPUT: the list of pairs (z1,z2) in X(ℤₚ) × X(ℤₚ) satisfying the equations
-        
+        - ``Parallel`` -- (default: ``False``) if ``True``, distribute the
+            inner double loop over all available CPUs using sage's
+            ``@parallel`` decorator.
+
+    OUTPUT: the list of pairs (z1,z2) in X(ℤₚ) × X(ℤₚ) in the locus
+
     """
 
     log_series, L1_series, L2_series = precompute_Ln_series(2, p, prec)
@@ -1348,82 +1356,100 @@ def realquad_stable_depth2_locus_refined_1(p,prec,c2):
     Kp = Qp(p,prec)
     t = PolynomialRing(Kp,'t').gen()
     k0 = _find_k0(p,2,prec)
-    pairs = []
-    for r in range(2,p):
-        # root of unity in this residue disc
+
+    def _check(r, ζmodp):
         ζr = Kp.teichmuller(r)
+        ζ = Kp.teichmuller(ζmodp)
+        log_z_minus_zeta_series = log(ζr - ζ) + log_series[1](t/(ζr - ζ))
+        F_series = 2*L2_series[r] + c2*(log_series[r]*(log_series[r] - log_z_minus_zeta_series + L1_series[r])).truncate(k0)
+        series_prec = min(prec, prec + c2.valuation())
+        roots = Zproots(F_series, series_prec)
+        return [(ζr + p*t0, ζ/(ζr + p*t0)) for t0 in roots if L2(ζr + p*t0) + L2(ζ/(ζr + p*t0)) == 0]
 
-        # solutions to depth 1 equations are (z, ζ/z) with ζ a root of unity
-        for ζmodp in range(1,p):
-            # ζ must be different from z mod p so that ζ/z≠1 mod p
-            if ζmodp == r:
-                continue
-            ζ = Kp.teichmuller(ζmodp)
+    pairs = []
+    if not Parallel:
+        for r in range(2, p):
+            for ζmodp in range(1, p):
+                if ζmodp == r:
+                    continue
+                pairs += _check(r, ζmodp)
+        return pairs
 
-            # third equation for (z,ζ/z): 
-            #    L₂(z) + c₂ log(z) (log(z) - log(z-ζ) + L1(z)) = 0
-            # writing z = ζᵣ + pt, we have log(z - ζ) = log(ζᵣ - ζ) + log(1 + pt/(ζᵣ-ζ))
-            log_z_minus_zeta_series = log(ζr - ζ) + log_series[1](t/(ζr - ζ))
-            F_series = 2*L2_series[r] + c2*(log_series[r]*(log_series[r] - log_z_minus_zeta_series + L1_series[r])).truncate(k0)
-            series_prec = min(prec, prec + c2.valuation())
-            roots = Zproots(F_series,series_prec)
-            for t0 in roots:
-                z = ζr + p*t0
-                if L2(z) + L2(ζ/z) == 0: # test second equation
-                    pairs.append((z,ζ/z))
+    import os
+    @parallel(ncpus=os.cpu_count())
+    def _check_par(r, ζmodp):
+        return _check(r, ζmodp)
+    for _, result in _check_par([(r, ζmodp) for r in range(2, p) for ζmodp in range(1, p) if ζmodp != r]):
+        pairs += result
     return pairs
 
 
-def realquad_stable_depth2_locus_refined_0(p,prec,c2):
+def realquad_stable_depth2_locus_refined_0(p, prec, c2, Parallel=False):
     """
     Compute the depth-2 refined Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2}^{(0)}
-    for K real quadratic and S Galois-stable of size 1.
+    for K real quadratic, S Galois-stable of size 1.
 
     This is obtained from ``realquad_stable_depth2_locus_refined_1`` by
     applying z ↦ 1-z.
 
+    INPUT:
+        - ``p`` --  a prime
+        - ``prec`` -- p-adic precision
+        - ``c2`` -- the p-adic coefficient in the depth-2 equation
+        - ``Parallel`` -- (default: ``False``) forwarded to the internal
+            call to ``realquad_stable_depth2_locus_refined_1``.
+
     """
 
-    locus1 = realquad_stable_depth2_locus_refined_1(p,prec,c2)
+    locus1 = realquad_stable_depth2_locus_refined_1(p, prec, c2, Parallel=Parallel)
     return [(1-z1,1-z2) for (z1,z2) in locus1]
 
 
-def realquad_stable_depth2_locus_refined_infty(p,prec,c2):
+def realquad_stable_depth2_locus_refined_infty(p, prec, c2, Parallel=False):
     """
     Compute the depth-2 refined Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2}^{(∞)}
-    for K real quadratic and S Galois-stable of size 1.
+    for K real quadratic, S Galois-stable of size 1.
 
     This is obtained from ``realquad_stable_depth2_locus_refined_1`` by
     applying z ↦ 1/(1-z).
-    
+
+    INPUT:
+        - ``p`` --  a prime
+        - ``prec`` -- p-adic precision
+        - ``c2`` -- the p-adic coefficient in the depth-2 equation
+        - ``Parallel`` -- (default: ``False``) forwarded to the internal
+            call to ``realquad_stable_depth2_locus_refined_1``.
+
     """
 
-    locus1 = realquad_stable_depth2_locus_refined_1(p,prec,c2)
+    locus1 = realquad_stable_depth2_locus_refined_1(p, prec, c2, Parallel=Parallel)
     return [(1/(1-z1),1/(1-z2)) for (z1,z2) in locus1]
 
 
-def realquad_stable_depth2_locus_refined(p,prec,c2):
+def realquad_stable_depth2_locus_refined(p, prec, c2, Parallel=False):
     """
     Compute the depth-2 refined Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2}^{min}
-    for K real quadratic and S Galois-stable of size 1.
+    for K real quadratic, S Galois-stable of size 1.
 
     It is the union of the refined loci for the refinement conditions (0),(1),(∞).
     It is computed from the (1)-refined locus by taking the closure under the operations
     z ↦ 1-z and z ↦ 1/(1-z).
-    
-    The equations in depth 2 involve a p-adic coefficient c₂. 
+
+    The equations in depth 2 involve a p-adic coefficient c₂.
     In the case K = ℚ(√2), S = {(√2)} it can be computed using ``Qsqrt2_depth2_coeff``.
 
     INPUT:
         - ``p`` --  a prime
         - ``prec`` -- p-adic precision
         - ``c2`` -- the p-adic coefficient in the depth-2 equations
-    
+        - ``Parallel`` -- (default: ``False``) forwarded to the internal
+            call to ``realquad_stable_depth2_locus_refined_1``.
+
     OUTPUT: the list of pairs (z1,z2) in X(ℤₚ) × X(ℤₚ) in the locus
 
     """
-    
-    locus_1 = realquad_stable_depth2_locus_refined_1(p,prec,c2)
+
+    locus_1 = realquad_stable_depth2_locus_refined_1(p, prec, c2, Parallel=Parallel)
     pairs = []
     for (z1,z2) in locus_1:
         for (w1,w2) in [(z1,z2), (1-z1,1-z2), (1/(1-z1),1/(1-z2))]:
