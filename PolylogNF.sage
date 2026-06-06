@@ -1167,12 +1167,12 @@ def Qsqrt2_integral_coeffs(p,prec):
 
 ############# K real quadratic, S Galois-stable of size 1 #################
 
-def realquad_stable_depth2_locus(p,prec,c2):
+def realquad_stable_depth2_locus(p, prec, c2, Parallel=False):
     """
-    Compute the depth-2 Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2} 
+    Compute the depth-2 Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2}
     for K real quadratic, S Galois-stable of size 1.
 
-    One of the equations in depth 2 involves a p-adic coefficient c₂. 
+    One of the equations in depth 2 involves a p-adic coefficient c₂.
     It can be computed from a known solution using
     ``realquad_stable_depth2_coeff_from_known_sol``.
     In the case K = ℚ(√2), S = {(√2)} one can use ``Qsqrt2_depth2_coeff``.
@@ -1180,12 +1180,17 @@ def realquad_stable_depth2_locus(p,prec,c2):
     Equations:
         L₂(z₁) + L₂(z₂) = 0
         2L₂(z₁) + c₂(log(z₁) Li₁(z₂) - log(z₂) Li₁(z₁)) = 0
-    
+
     INPUT:
         - ``p`` --  a prime
         - ``prec`` -- p-adic precision
         - ``c2`` -- the p-adic coefficient in the depth-2 equations
-    
+        - ``Parallel`` -- (default: ``False``) if ``True``, distribute the
+          inner double loop over all available CPUs using sage's
+          ``@parallel`` decorator. When parallel, ``Zp2roots`` is called
+          with ``prec1=6`` (instead of the default 4) to compensate for
+          independent lifting precision.
+
     OUTPUT: the list of pairs (z1,z2) in X(ℤₚ) × X(ℤₚ) in the locus
 
     """
@@ -1196,23 +1201,45 @@ def realquad_stable_depth2_locus(p,prec,c2):
     R = PolynomialRing(Kp,'t1,t2')
     t1,t2 = R.gens()
     k0 = _find_k0(p,2,prec)
-    pairs = []
-    for r1 in range(2,p):
+    coeff_prec = min(prec, prec + c2.valuation())
+    if not Parallel:
+        pairs = []
+        for r1 in range(2,p):
+            ζ1 = Kp.teichmuller(r1)
+            for r2 in range(2,p):
+                ζ2 = Kp.teichmuller(r2)
+                f_series = L2_series[r1](t1) + L2_series[r2](t2)
+                g_series = 2*L2_series[r1](t1) + c2*(log_series[r1](t1)*L1_series[r2](t2) - log_series[r2](t2)*L1_series[r1](t1))
+                coeff_prec = min(prec,prec+c2.valuation())
+                L,double_roots = Zp2roots(f_series,g_series,coeff_prec)
+                if double_roots:
+                    # print(double_roots,L) # debug
+                    raise PrecisionError("Hensel lifting failed: functions have a double root or precision is too low")    
+                pairs += [(ζ1+p*s1,ζ2+p*s2) for (s1,s2) in L]
+        return pairs
+
+    # —— parallel path: distribute inner loop over all CPUs, prec1=6 ——
+    import os
+    @parallel(ncpus=os.cpu_count())
+    def _solve_pair(r1, r2):
         ζ1 = Kp.teichmuller(r1)
-        for r2 in range(2,p):
-            ζ2 = Kp.teichmuller(r2)
-            f_series = L2_series[r1](t1) + L2_series[r2](t2)
-            g_series = 2*L2_series[r1](t1) + c2*(log_series[r1](t1)*L1_series[r2](t2) - log_series[r2](t2)*L1_series[r1](t1))
-            coeff_prec = min(prec,prec+c2.valuation())
-            L,double_roots = Zp2roots(f_series,g_series,coeff_prec)
-            if double_roots:
-                raise PrecisionError("Hensel lifting failed: functions have a double root or precision is too low")
-                print(double_roots,L) # debug
-            pairs += [(ζ1+p*s1,ζ2+p*s2) for (s1,s2) in L]
+        ζ2 = Kp.teichmuller(r2)
+        f_series = L2_series[r1](t1) + L2_series[r2](t2)
+        g_series = 2*L2_series[r1](t1) + c2*(log_series[r1](t1)*L1_series[r2](t2) - log_series[r2](t2)*L1_series[r1](t1))
+        L, double_roots = Zp2roots(f_series, g_series, coeff_prec, prec1=6)
+        return (ζ1, ζ2, L, double_roots)
+
+    pairs = []
+    tasks = [(r1, r2) for r1 in range(2, p) for r2 in range(2, p)]
+    for _, (ζ1, ζ2, L, double_roots) in _solve_pair(tasks):
+        if double_roots:
+            # print(double_roots,L) # debug
+            raise PrecisionError("Hensel lifting failed: functions have a double root or precision is too low")
+        pairs += [(ζ1+p*s1, ζ2+p*s2) for (s1, s2) in L]
     return pairs
 
 
-def realquad_stable_depth4_locus(p,prec,c2,c4):
+def realquad_stable_depth4_locus(p, prec, c2, c4, depth2_locus=None, Parallel=False):
     """
     Compute the depth-4 Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,PL,4}
     for K real quadratic and S Galois-stable of size 1.
@@ -1222,12 +1249,12 @@ def realquad_stable_depth4_locus(p,prec,c2,c4):
         2L₂(z₁) + c₂(log(z₁) Li₁(z₂) - log(z₂) Li₁(z₁)) = 0
         2L₄(z₁) + 2L₄(z₂) = c₄₁ (log(z₁)+log(z₂)) (L₃(z₁)+L₃(z₂))
                           + c₄₂ (log(z₁)-log(z₂)) (L₃(z₁)-L₃(z₂))
-                          + c₄₃ (log(z₁)^2-log(z₂)^2) L₂(z₁)
+                          + c₄₃ (log(z₁)²-log(z₂)²) L₂(z₁)
         2L₄(z₁) - 2L₄(z₂) = c₄₄ (log(z₁)-log(z₂)) (L₃(z₁)+L₃(z₂))
                           + c₄₅ (log(z₁)+log(z₂)) (L₃(z₁)-L₃(z₂))
-                          + c₄₆ (log(z₁)-log(z₂))^2 L₂(z₁)
-                          + c₄₇ (log(z₁)+log(z₂))^2 L₂(z₁)
-    
+                          + c₄₆ (log(z₁)-log(z₂))² L₂(z₁)
+                          + c₄₇ (log(z₁)+log(z₂))² L₂(z₁)
+
     The equations involve coefficients c₂ and c_{4,1},...,c_{4,7}.
     They can be computed from suitable known solutions using
     ``realquad_stable_depth2_coeff_from_known_sol`` (for c₂),
@@ -1241,14 +1268,27 @@ def realquad_stable_depth4_locus(p,prec,c2,c4):
         - ``p`` --  a prime
         - ``prec`` -- p-adic precision
         - ``c2`` -- the p-adic coefficient in the depth-2 equation
-        - ``c4`` -- the list of p-adic coefficients c_{4,1},...,c_{4,7} 
+        - ``c4`` -- the list of p-adic coefficients c_{4,1},...,c_{4,7}
                     in the depth-4 equations
-    
+        - ``depth2_locus`` -- (default: ``None``) if provided, this list of
+                    pairs ``(z1, z2)`` is used directly as the starting locus
+                    for the depth-4 check, skipping the (expensive) internal
+                    call to ``realquad_stable_depth2_locus(p, prec, c2)``.
+                    Useful when the same ``c2`` is reused for both
+                    ``realquad_stable_depth2_locus`` and
+                    ``realquad_stable_depth4_locus``.
+        - ``Parallel`` -- (default: ``False``) controls the ``Parallel``
+                    argument passed to the internal fallback call
+                    ``realquad_stable_depth2_locus(p, prec, c2, Parallel=Parallel)``
+                    when ``depth2_locus`` is ``None``. Ignored if
+                    ``depth2_locus`` is provided.
+
     OUTPUT: the list of pairs (z1,z2) in X(ℤₚ) × X(ℤₚ) satisfying the equations
 
     """
 
-    depth2_locus = realquad_stable_depth2_locus(p,prec,c2)
+    if depth2_locus is None:
+        depth2_locus = realquad_stable_depth2_locus(p, prec, c2, Parallel=Parallel)
     L1,L2,L3,L4 = Ln_functions(4,p,prec)
     pairs = []
     for (z1,z2) in depth2_locus:
@@ -1990,17 +2030,19 @@ def _find_k0(p,m,N):
 
 from sage.rings.padics.precision_error import PrecisionError
 
-def Zp2roots(f,g,coeff_prec=Infinity):
+def Zp2roots(f, g, coeff_prec=Infinity, prec1=4):
     """
     Find the common roots in ℤₚ^2 of two polynomials in two variables.
-    This uses the function ``two_variable_padic_system_solver`` from 
+    This uses the function ``two_variable_padic_system_solver`` from
     ``Solve_p-adic_systems.sage`` originally due to Francesca Bianchi.
 
     INPUT:
         - ``f``, ``g`` -- two p-adic polynomials
-        - ``coeff_prec`` -- a parameter indicating that the polynomials 
+        - ``coeff_prec`` -- a parameter indicating that the polynomials
             (or power series) are known only up to this precision (default: Infinity)
-    
+        - ``prec1`` -- precision for the initial naive lifting in
+            ``two_variable_padic_system_solver`` (default: 4)
+
     OUTPUT: a tuple consisting of
         - a list `L` of common roots of `f` and `g` in ℤₚ^2
         - an integer `n`: the number of roots in `L` which might not lift to
@@ -2020,7 +2062,7 @@ def Zp2roots(f,g,coeff_prec=Infinity):
     g /= p^min_coeff_vals[1]
     coeff_prec -= max(min_coeff_vals)
     # use "two_variable_padic_system_solver" from "Solve_p-adic_systems.sage"
-    roots,double = two_variable_padic_system_solver(f,g,p,4,coeff_prec)
+    roots, double = two_variable_padic_system_solver(f, g, p, prec1, coeff_prec)
     t1,t2 = parent(f).gens()
     f1,f2 = [f.derivative(ti) for ti in [t1,t2]]
     g1,g2 = [g.derivative(ti) for ti in [t1,t2]]
