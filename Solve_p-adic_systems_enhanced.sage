@@ -1,4 +1,4 @@
-load("LinQC/Solve_p-adic_systems.sage")
+load("Solve_p-adic_systems.sage")
 
 def two_variable_padic_system_solver(G, H, p, prec1, prec2):
     r"""
