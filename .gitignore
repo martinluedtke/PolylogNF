@@ -5,3 +5,7 @@ Zproots.sage
 Solve_p-adic_systems.sage
 test.ipynb
 CyclotomicCK_depth4.ipynb
+
+check_imagquad_refined.ipynb
+check_imagquad_stable.ipynb
+check_realquad.ipynb
