@@ -4,7 +4,12 @@ load("RefinedCK.sage")
 load("Zproots.sage")
 
 # from https://github.com/steffenmueller/LinQC
-load("Solve_p-adic_systems.sage")
+# enhanced version: optimised two_variable_padic_system_solver that switches
+# from naive lifting to Hensel/Newton for nonsingular roots (see Appendix A
+# of [BBBM19])
+load("Solve_p-adic_systems_enhanced.sage")
+
+from collections import defaultdict
 
 
 ############# K imaginary quadratic, S Galois-stable of size 1 #################
@@ -1819,9 +1824,84 @@ def Qzeta8_integral_depth2_locus(p,prec):
 
 ############# K = ℚ(ζ₈), S = {(1-ζ₈)} #################
 
-def Qzeta8_depth2_locus_on_on(p,prec):
+def _Qzeta8_precompute_series(p, prec):
     """
-    Compute the "on-on" part of the depth-2 Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2} 
+    Precompute per-residue power series and hash maps for the depth-2
+    Chabauty—Kim locus computation for K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    This is shared by ``Qzeta8_depth2_locus_off_on`` and avoids redundant
+    calls to ``compute_polylog_series``.
+
+    INPUT:
+        - ``p`` -- a prime
+        - ``prec`` -- p-adic precision
+
+    OUTPUT: a dict with keys ``k0``, ``zeta_list``, ``logseries_list``,
+        ``L2_series_list``, ``Li1_series_list``, and (for two-variable
+        solver compatibility) ``L2_series_list_T``, ``logseries_list_T``,
+        ``Li1_series_list_T``, ``L2_series_list_S``, ``logseries_list_S``,
+        ``Li1_series_list_S``
+
+    """
+
+    g, k0 = polylog_data(2, p, prec)
+
+    # extra precision for series coefficients (matches notebook cell 7)
+    δ = 1
+    while p^(δ+1) < k0:
+        δ += 1
+    coeff_prec = prec + 2*δ
+    L_series = Qp(p, coeff_prec)
+    R = PolynomialRing(L_series, names='t')
+
+    zeta_list = [0, 1]
+    # use L_series for logseries (same as notebook: K = Qp(p, prec))
+    K = Qp(p, prec)
+    logseries_list = [R([0]), R([0] + [K((-(-p)^k/k)).add_bigoh(prec) for k in range(1, k0)])]
+    L2_series_list = [R([0]), R([0])]
+    Li1_series_list = [R([0]), R([0])]
+
+    for residue in range(2, p):
+        Li_series = compute_polylog_series(residue, 2, p, prec, g, k0)
+        ζ = K.teichmuller(residue)
+        logseries = R([0] + [(-(-p)^k/(k*ζ^k)).add_bigoh(prec) for k in range(1, k0)])
+        L2_series = Li_series[2] - (1/2)*logseries*Li_series[1]
+        zeta_list.append(ζ)
+        logseries_list.append(logseries)
+        L2_series_list.append(L2_series)
+        Li1_series_list.append(Li_series[1])
+
+    data = {
+        'k0': k0,
+        'zeta_list': zeta_list,
+        'logseries_list': logseries_list,
+        'L2_series_list': L2_series_list,
+        'Li1_series_list': Li1_series_list,
+    }
+    return data
+
+
+def _Qzeta8_build_sol_pair_data(p, prec):
+    """
+    Build the list of off-diagonal pairs with precomputed L₂ sums.
+
+    INPUT:
+        - ``p`` -- a prime
+        - ``prec`` -- p-adic precision
+
+    OUTPUT: a list of tuples ``(z1, z2, sum_L2, X1, Y1)`` where
+        ``sum_L2 = L₂(z1)+L₂(z2)``, ``X1 = log(z1)``, ``Y1 = -log(1-z1)``
+
+    """
+
+    offdiag_pairs = imagquad_stable_depth1_locus_offdiag(p, prec)
+    _, L2 = Ln_functions(2, p, prec)
+    return [(z1, z2, L2(z1)+L2(z2), log(z1), -log(1-z1)) for z1, z2 in offdiag_pairs]
+
+
+def Qzeta8_depth2_locus_on_on(p, prec, Parallel=False):
+    """
+    Compute the "on-on" part of the depth-2 Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2}
     for K = ℚ(ζ₈), S = {(1-ζ₈)}, i.e. the set of quadruples (z₁,z₂,z₃,z₄) in
     X(O_K ⊗ ℤₚ)_{S,2} such that z₁=z₂ and z₃=z₄.
 
@@ -1833,101 +1913,171 @@ def Qzeta8_depth2_locus_on_on(p,prec):
     INPUT:
         - ``p`` -- a prime, must be ≡ 1 mod 8
         - ``prec`` -- p-adic precision
-    
+        - ``Parallel`` -- (default: False) if True, use parallel computation
+
     OUTPUT: the locus as a list of quadruples of p-adic numbers
 
     """
 
     # (z,z,w,w) with (z,w) in the locus for K = Q(√2), S={(√2)}
-    c2 = Qsqrt2_depth2_coeff(p,prec)
-    return [(z,z,w,w) for (z,w) in realquad_stable_depth2_locus(p,prec,c2)]
+    c2 = Qsqrt2_depth2_coeff(p, prec)
+    return [(z,z,w,w) for (z,w) in realquad_stable_depth2_locus(p, prec, c2, Parallel=Parallel)]
 
 
-def Qzeta8_depth2_locus_on_off(p,prec):
+def Qzeta8_depth2_locus_off_on(p, prec, series_data=None, sol_pair_data=None, Parallel=False):
     """
-    Compute the "on-off" part of the depth-2 Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2} 
+    Compute the "off-on" part of the depth-2 Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2}
     for K = ℚ(ζ₈), S = {(1-ζ₈)}, i.e. the set of quadruples (z₁,z₂,z₃,z₄) in
-    X(O_K ⊗ ℤₚ)_{S,2} such that z₁=z₂ and z₃≠z₄.
+    X(O_K ⊗ ℤₚ)_{S,2} such that z₁≠z₂ and z₃=z₄.
 
-    This is the set of quadruples (z,z,z₃,z₄) where (z₃,z₄) is of the form 
-        ((1-η)/(ζ-η), ζ * (1-η)/(ζ-η)) 
-    with ζ,η roots of unity with ζ,η ≠ 1 and ζ ≠ η 
-    (as computed by ``imagquad_stable_depth1_locus_offdiag``),
-    and z satisfies 
-        -L₂(z₃) - L₂(z₄) + c₂(Li₁(z₃) log(z) - log(z₃) Li₁(z)) = 0,
-        2L₂(z) + L₂(z₃) + L₂(z₄) = 0.
+    Uses a hash-based approach: for each residue disc, find roots of L₂
+    via ``Zproots`` once, then match against off-diagonal pairs via hash lookup.
 
     The full locus is computed by ``Qzeta8_depth2_locus``.
 
     INPUT:
         - ``p`` -- a prime, must be ≡ 1 mod 8
         - ``prec`` -- p-adic precision
-    
+        - ``series_data`` -- (default: None) precomputed series from
+            ``_Qzeta8_precompute_series``; computed internally if None
+        - ``sol_pair_data`` -- (default: None) precomputed list of
+            ``(z1, z2, sum_L2, X1, Y1)`` tuples; computed internally if None
+        - ``Parallel`` -- (default: False) if True, use parallel computation
+
     OUTPUT: the locus as a list of quadruples of p-adic numbers
 
     """
 
-    Kp = Qp(p,prec)
-    c2 = Qsqrt2_depth2_coeff(p,prec)
-    log_series,L1_series,L2_series = precompute_Ln_series(2,p,prec)
-    L1,L2 = Ln_functions(2,p,prec)
-    locus = []
-    for (z3,z4) in imagquad_stable_depth1_locus_offdiag(p,prec):
-        X3 = log(z3)
-        Y3 = L1(z3)
-        Z3 = L2(z3)
-        Z4 = L2(z4)
-        for residue in range(2,p):
-            ζr = Kp.teichmuller(residue)
-            for rt in Zproots(X3*L1_series[residue] - Y3*log_series[residue] + (Z3+Z4)/c2,prec):
-                z1 = ζr + p*rt
-                if 2*L2(z1) == -Z3-Z4:
-                    locus.append((z1,z1,z3,z4))
-    return locus
+    if series_data is None:
+        series_data = _Qzeta8_precompute_series(p, prec)
 
-def Qzeta8_depth2_locus_off_off(p,prec):
+    k0 = series_data['k0']
+    zeta_list = series_data['zeta_list']
+    L2_series_list = series_data['L2_series_list']
+
+    c2 = Qsqrt2_depth2_coeff(p, prec)
+    cc = -c2
+    _, L2 = Ln_functions(2, p, prec)
+
+    if sol_pair_data is None:
+        sol_pair_data = _Qzeta8_build_sol_pair_data(p, prec)
+
+    sum_L2_map = defaultdict(list)
+    for z1, z2, sum_L2, X1, Y1 in sol_pair_data:
+        sum_L2_map[-2 * sum_L2].append((z1, z2, sum_L2, X1, Y1))
+    sum_L2_map = dict(sum_L2_map)
+
+    def _check_residue(residue):
+        zeta = zeta_list[residue]
+        L2_series = L2_series_list[residue]
+        results = []
+        # Find all z with L2(z) = 0 in this residue disc
+        fseries = L2_series.truncate(k0)
+        roots = Zproots(fseries, prec)
+        for r in roots:
+            z = zeta + p * r
+            L2z = L2(z)
+            # We need L2(z) = -sum_L2/2, i.e. sum_L2 = -2*L2(z)
+            key = -2 * L2z
+            for z1, z2, sum_L2, X1, Y1 in sum_L2_map.get(key, []):
+                X3 = log(z)
+                Y3 = -log(1 - z)
+                if cc * (-X3 * Y1 + X1 * Y3) == sum_L2:
+                    results.append((z1, z2, z, z))
+        return results
+
+    if Parallel:
+        import os
+        @parallel(ncpus=os.cpu_count())
+        def check_offon_residue(residue):
+            return (_check_residue(residue),)
+        locus = []
+        for _, (results,) in check_offon_residue([(r,) for r in range(2, p)]):
+            locus += results
+        return locus
+    else:
+        locus = []
+        for residue in range(2, p):
+            locus += _check_residue(residue)
+        return locus
+
+
+def Qzeta8_depth2_locus_off_off(p, prec, sol_pair_data=None, Parallel=False):
     """
-    Compute the "off-off" part of the depth-2 Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2} 
+    Compute the "off-off" part of the depth-2 Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2}
     for K = ℚ(ζ₈), S = {(1-ζ₈)}, i.e. the set of quadruples (z₁,z₂,z₃,z₄) in
     X(O_K ⊗ ℤₚ)_{S,2} such that z₁≠z₂ and z₃≠z₄.
 
-    This is the set of quadruples (z₁,z₂,z₃,z₄) where (z₁,z₂) and (z₃,z₄) are 
-    both of the form 
-        ((1-η)/(ζ-η), ζ * (1-η)/(ζ-η)) 
-    with ζ,η roots of unity with ζ,η ≠ 1 and ζ ≠ η 
-    (as computed by ``imagquad_stable_depth1_locus_offdiag``),
-    and in addition satisfy
-        L₂(z₁) + L₂(z₂) + c₂(Li₁(z₃) log(z₁) - log(z₃) Li₁(z₁)) = 0,
-        L₂(z₁) + L₂(z₂) + L₂(z₃) + L₂(z₄) = 0.
+    Uses a hash-based approach: precompute L₂ sums for all off-diagonal pairs,
+    build a hash map, then for each pair O(1)-lookup matching candidates.
 
     The full locus is computed by ``Qzeta8_depth2_locus``.
 
     INPUT:
         - ``p`` -- a prime, must be ≡ 1 mod 8
         - ``prec`` -- p-adic precision
-    
+        - ``sol_pair_data`` -- (default: None) precomputed list of
+            ``(z1, z2, sum_L2, X1, Y1)`` tuples; computed internally if None
+        - ``Parallel`` -- (default: False) if True, use parallel computation
+
     OUTPUT: the locus as a list of quadruples of p-adic numbers
 
     """
 
-    offdiag_pairs = imagquad_stable_depth1_locus_offdiag(p,prec)
-    c2 = Qsqrt2_depth2_coeff(p,prec)
-    L1,L2 = Ln_functions(2,p,prec)
-    locus = []
-    for (z1,z2) in offdiag_pairs:
-        X1 = log(z1)
-        Y1 = L1(z1)
-        Z1 = L2(z1)
-        Z2 = L2(z2)
-        for (z3,z4) in offdiag_pairs:
-            if Z1+Z2 == -L2(z3)-L2(z4) and Z1+Z2 == c2*(log(z3)*Y1 - L1(z3)*X1):
-                locus.append((z1,z2,z3,z4))
-    return locus
+    if sol_pair_data is None:
+        sol_pair_data = _Qzeta8_build_sol_pair_data(p, prec)
+    c2 = Qsqrt2_depth2_coeff(p, prec)
+
+    # off-off hash map: -(L2(z3)+L2(z4)) -> [(z3, z4, X3, Y3), ...]
+    sum_map = defaultdict(list)
+    for z1, z2, sum_L2, X1, Y1 in sol_pair_data:
+        sum_map[-sum_L2].append((z1, z2, X1, Y1))
+    sum_map = dict(sum_map)
+
+    # Equations:
+    #   (E1) L2(z1)+L2(z2) == -(L2(z3)+L2(z4))
+    #   (E2) L2(z1)+L2(z2) == c2 * (log(z3)*Y1 - log(z1)*Y3)
+    # E1 is satisfied by construction via hash lookup on sum_L2.
+    # Only need to verify E2 on candidates.
+    def _check_pair(z1, z2, sum_L2, X1, Y1):
+        results = []
+        for z3, z4, X3, Y3 in sum_map.get(sum_L2, []):
+            if sum_L2 == c2 * (X3 * Y1 - X1 * Y3):
+                results.append((z1, z2, z3, z4))
+                results.append((z3, z4, z1, z2))
+        return results
+
+    if Parallel:
+        import os
+        @parallel(ncpus=os.cpu_count())
+        def check_offoff_par(z1, z2, sum_L2, X1, Y1, sum_map_ref, c2_val):
+            results = []
+            for z3, z4, X3, Y3 in sum_map_ref.get(sum_L2, []):
+                if sum_L2 == c2_val * (X3 * Y1 - X1 * Y3):
+                    results.append((z1, z2, z3, z4))
+                    results.append((z3, z4, z1, z2))
+            return results
+        inputs = [(z1, z2, sum_L2, X1, Y1, sum_map, c2)
+                  for z1, z2, sum_L2, X1, Y1 in sol_pair_data]
+        locus_set = set()
+        for _, results in check_offoff_par(inputs):
+            for tup in results:
+                locus_set.add(tup)
+        return list(locus_set)
+    else:
+        locus_set = set()
+        for info in sol_pair_data:
+            for tup in _check_pair(*info):
+                locus_set.add(tup)
+        return list(locus_set)
 
 
-def Qzeta8_depth2_locus(p,prec):
+def Qzeta8_depth2_locus(p, prec, Parallel=False):
     """
-    This is the set of quadruples (z₁,z₂,z₃,z₄) in X(ℤₚ)^4 satisfying the 
+    Compute the depth-2 Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2} for
+    K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    This is the set of quadruples (z₁,z₂,z₃,z₄) in X(ℤₚ)^4 satisfying the
     following equations:
         log(z₁) = log(z₂),  log(z₃) = log(z₄),
         Li₁(z₁) = Li₁(z₂),  Li₁(z₃) = Li₁(z₄),
@@ -1938,17 +2088,377 @@ def Qzeta8_depth2_locus(p,prec):
     INPUT:
         - ``p`` -- a prime, must be ≡ 1 mod 8
         - ``prec`` -- p-adic precision
-    
+        - ``Parallel`` -- (default: False) if True, use parallel computation
+
     OUTPUT: the CK locus as a list of quadruples of p-adic numbers
 
     """
 
-    on_on = Qzeta8_depth2_locus_on_on(p,prec)
-    on_off = Qzeta8_depth2_locus_on_off(p,prec)
-    off_on = [(z3,z4,z1,z2) for (z1,z2,z3,z4) in on_off]
-    off_off = Qzeta8_depth2_locus_off_off(p,prec)
-    return on_on + on_off + off_on + off_off
+    # precompute shared data once
+    series_data = _Qzeta8_precompute_series(p, prec)
+    sol_pair_data = _Qzeta8_build_sol_pair_data(p, prec)
 
+    on_on = Qzeta8_depth2_locus_on_on(p, prec, Parallel=Parallel)
+    off_on = Qzeta8_depth2_locus_off_on(p, prec, series_data=series_data,
+                                         sol_pair_data=sol_pair_data, Parallel=Parallel)
+    on_off = [(z3, z4, z1, z2) for (z1, z2, z3, z4) in off_on]
+    off_off = Qzeta8_depth2_locus_off_off(p, prec, sol_pair_data=sol_pair_data, Parallel=Parallel)
+    return on_on + off_on + on_off + off_off
+
+
+# S3 acts on P^1 \ {0, 1, ∞} by permuting {0, 1, ∞}
+s3_funcs = [
+    lambda z: z,           # identity
+    lambda z: 1/z,         # (0 ∞)
+    lambda z: 1 - z,       # (0 1)
+    lambda z: 1/(1 - z),   # (0 1 ∞)
+    lambda z: z/(z - 1),   # (0 ∞ 1)
+    lambda z: (z - 1)/z,   # (1 ∞)
+]
+
+def apply_s3_to_tuple(tup, f):
+    """
+    Apply a Möbius transformation f to each component of a tuple.
+
+    INPUT:
+        - ``tup`` -- a tuple of p-adic numbers
+        - ``f`` -- a function (e.g. one of ``s3_funcs``)
+
+    OUTPUT: the tuple ``(f(z₁), ..., f(zₙ))``
+
+    """
+
+    return tuple(f(z) for z in tup)
+
+
+def s3_symmetrize(sol_set):
+    """
+    Return the S3-symmetric subset of a set of tuples: those tuples whose
+    entire S3 orbit lies in ``sol_set``.
+
+    INPUT:
+        - ``sol_set`` -- a set of tuples of p-adic numbers
+
+    OUTPUT: a set of tuples
+
+    """
+
+    sym = set()
+    for sol in sol_set:
+        if all(apply_s3_to_tuple(sol, f) in sol_set for f in s3_funcs):
+            sym.add(sol)
+    return sym
+
+
+def locus_type(sol):
+    """
+    Classify a 4-tuple as ``"offoff"``, ``"offon"``, ``"onoff"``, or ``"onon"``
+    based on whether z₁=z₂ and z₃=z₄.
+
+    INPUT:
+        - ``sol`` -- a 4-tuple of p-adic numbers
+
+    OUTPUT: a string
+
+    """
+
+    z1, z2, z3, z4 = sol
+    d12 = (z1 != z2)
+    d34 = (z3 != z4)
+    if d12 and d34: return "offoff"
+    if d12 and not d34: return "offon"
+    if not d12 and d34: return "onoff"
+    return "onon"
+
+
+def Qzeta8_s_unit_embeddings(p, prec):
+    """
+    Compute all solutions to the S-unit equation x+y=1 in K = ℚ(ζ₈) with
+    S = primes above 2, and their four p-adic embeddings corresponding to
+    ζ₈, ζ₈⁻¹, -ζ₈, -ζ₈⁻¹.
+
+    INPUT:
+        - ``p`` -- a prime, must be ≡ 1 mod 8
+        - ``prec`` -- p-adic precision
+
+    OUTPUT: a tuple ``(s_unit_sols, embed, embed2, embed3, embed4, p_adic_s_unit_sols)``
+        where ``s_unit_sols`` is the list of number field elements,
+        ``embed``..``embed4`` are the four ``NumberFieldEmbedding`` objects,
+        and ``p_adic_s_unit_sols`` is the list of p-adic images under ``embed``
+
+    """
+
+    if p % 8 != 1:
+        raise ValueError("p must be 1 mod 8 to split completely in ℚ(ζ₈)")
+
+    Kp = Qp(p, prec)
+    ζ8 = Kp.primitive_root_of_unity(8)
+
+    L.<xi> = NumberField(1 + x^4)
+    from sage.rings.number_field.S_unit_solver import solve_S_unit_equation
+    S = L.primes_above(2)
+    s_unit_sols = []
+    for _, _, z, _ in solve_S_unit_equation(L, S):
+        if z == 1/2:
+            s_unit_sols.append(z)
+        else:
+            s_unit_sols += [z, 1 - z]
+
+    from sage.rings.number_field.number_field_morphisms import NumberFieldEmbedding
+    embed = NumberFieldEmbedding(L, Kp, ζ8)
+    embed2 = NumberFieldEmbedding(L, Kp, ζ8^(-1))
+    embed3 = NumberFieldEmbedding(L, Kp, -ζ8)
+    embed4 = NumberFieldEmbedding(L, Kp, -ζ8^(-1))
+    p_adic_s_unit_sols = [embed(z) for z in s_unit_sols]
+
+    return s_unit_sols, embed, embed2, embed3, embed4, p_adic_s_unit_sols
+
+
+def Qzeta8_depth3_coeffs(p, prec):
+    """
+    Compute the depth-3 coefficients c₃₁,...,c₃₄ for K = ℚ(ζ₈),
+    S = {(1-ζ₈)}.
+
+    The depth-3 equations (divided by logα·logβ) are:
+        (W₁-W₂-W₃+W₄) + c₃₁(X₂+X₄)(Z₂+Z₃) + c₃₂(X₂-X₄)(Z₂+Z₄) = 0
+        (W₁-W₂+W₃-W₄) + c₃₃(X₂-X₄)(Z₂+Z₃) + c₃₄(X₂+X₄)(Z₂+Z₄) = 0
+
+    where Xᵢ=log(zᵢ), Zᵢ=L₂(zᵢ), Wᵢ=L₃(zᵢ).
+
+    INPUT:
+        - ``p`` -- a prime, must be ≡ 1 mod 8
+        - ``prec`` -- p-adic precision
+
+    OUTPUT: a tuple ``(c31, c32, c33, c34)`` of p-adic numbers
+
+    """
+
+    if p % 8 != 1:
+        raise ValueError("p must be 1 mod 8 to split completely in ℚ(ζ₈)")
+
+    Kp = Qp(p, prec)
+    ζ8 = Kp.primitive_root_of_unity(8)
+
+    _, L2, L3 = Ln_functions(3, p, prec)
+
+    α = 1 + ζ8^2
+    β = ζ8^3 - ζ8 - 1
+    logα = log(α)
+    logβ = log(β)
+
+    # special points for depth-3 coefficients
+    s1, s2, s3, s4 = (1+ζ8)/2, (1-ζ8^3)/2, (1-ζ8)/2, (1+ζ8^3)/2
+    p1, p2, p3, p4 = ζ8^3+ζ8^2, -ζ8-ζ8^2, -ζ8^3+ζ8^2, ζ8-ζ8^2
+
+    ca1 = -logα*(L3(p1)-L3(p2)+L3(p3)-L3(p4)) / ((log(p2)+log(p4))*(L2(p2)+L2(p4)))
+    ca2 = -logα*(L3(s1)-L3(s2)-L3(s3)+L3(s4)) / ((log(s2)+log(s4))*(L2(s2)+L2(s3)))
+    cb1 = -logβ*(L3(p1)-L3(p2)-L3(p3)+L3(p4)) / ((log(p2)-log(p4))*(L2(p2)+L2(p4)))
+    cb2 = -logβ*(L3(s1)-L3(s2)+L3(s3)-L3(s4)) / ((log(s2)-log(s4))*(L2(s2)+L2(s3)))
+
+    c31 = ca2 / logα
+    c32 = cb1 / logβ
+    c33 = cb2 / logβ
+    c34 = ca1 / logα
+
+    return c31, c32, c33, c34
+
+
+def Qzeta8_depth4_coeffs(p, prec):
+    """
+    Compute the depth-4 coefficients c₄₁,...,c₄₇ for K = ℚ(ζ₈),
+    S = {(1-ζ₈)} by solving overdetermined linear systems from the
+    S-unit solutions.
+
+    The equations are:
+        V₁+V₂+V₃+V₄ = c₄₁ Wp Xp + c₄₂ Wm Xm + c₄₃ Xm Xp ZZ
+        V₁+V₂-V₃-V₄ = c₄₄ Wp Xm + c₄₅ Wm Xp + c₄₆ Xm² ZZ + c₄₇ Xp² ZZ
+
+    where Xp=X₁+X₃, Xm=X₁-X₃, Wp=∑Wᵢ, Wm=W₁+W₂-W₃-W₄, etc.
+
+    INPUT:
+        - ``p`` -- a prime, must be ≡ 1 mod 8
+        - ``prec`` -- p-adic precision
+
+    OUTPUT: a tuple ``(c41, c42, c43, c44, c45, c46, c47)`` of p-adic numbers
+
+    """
+
+    Kp = Qp(p, prec)
+    _, L2, L3, L4 = Ln_functions(4, p, prec)
+
+    s_unit_sols, embed, embed2, embed3, embed4, _ = Qzeta8_s_unit_embeddings(p, prec)
+
+    eq1_rows = []
+    eq2_rows = []
+
+    for z in s_unit_sols:
+        z1, z2, z3, z4 = embed(z), embed2(z), embed3(z), embed4(z)
+        X1, X2, X3, X4 = log(z1), log(z2), log(z3), log(z4)
+        Z1, Z2, Z3, Z4 = L2(z1), L2(z2), L2(z3), L2(z4)
+        W1, W2, W3, W4 = L3(z1), L3(z2), L3(z3), L3(z4)
+        V1, V2, V3, V4 = L4(z1), L4(z2), L4(z3), L4(z4)
+
+        Xp = X1 + X3;  Xm = X1 - X3
+        Wp = W1+W2+W3+W4;  Wm = W1+W2-W3-W4
+        Vp = V1+V2+V3+V4;  Vm = V1+V2-V3-V4
+        Z_sum = Z1 + Z2
+
+        eq1_rows.append((Wp*Xp, Wm*Xm, Xm*Xp*Z_sum, Vp))
+        eq2_rows.append((Wp*Xm, Wm*Xp, Xm^2*Z_sum, Xp^2*Z_sum, Vm))
+
+    n = len(s_unit_sols)
+    A1 = matrix(Kp, n, 3, [r[:3] for r in eq1_rows])
+    b1 = vector([r[3] for r in eq1_rows])
+    c41, c42, c43 = A1.solve_right(b1)
+
+    A2 = matrix(Kp, n, 4, [r[:4] for r in eq2_rows])
+    b2 = vector([r[4] for r in eq2_rows])
+    c44, c45, c46, c47 = A2.solve_right(b2)
+
+    return c41, c42, c43, c44, c45, c46, c47
+
+
+def _Qzeta8_build_z_cache(locus, p, prec):
+    """
+    Build a cache mapping each unique z value in a locus to
+    ``(log(z), L₂(z), L₃(z))``.
+
+    INPUT:
+        - ``locus`` -- a list of 4-tuples of p-adic numbers
+        - ``p`` -- a prime
+        - ``prec`` -- p-adic precision
+
+    OUTPUT: a dict ``{z: (log(z), L2(z), L3(z))}``
+
+    """
+
+    _, L2, L3 = Ln_functions(3, p, prec)
+    z_cache = {}
+    for z1, z2, z3, z4 in locus:
+        for z in (z1, z2, z3, z4):
+            if z not in z_cache:
+                z_cache[z] = (log(z), L2(z), L3(z))
+    return z_cache
+
+
+def Qzeta8_depth3_locus(p, prec, depth2_locus=None, d3_coeffs=None, z_cache=None):
+    """
+    Compute the depth-3 Chabauty—Kim locus for K = ℚ(ζ₈), S = {(1-ζ₈)}
+    by filtering the depth-2 locus.
+
+    Equations (divided by logα·logβ):
+        (W₁-W₂-W₃+W₄) + c₃₁(X₂+X₄)(Z₂+Z₃) + c₃₂(X₂-X₄)(Z₂+Z₄) = 0
+        (W₁-W₂+W₃-W₄) + c₃₃(X₂-X₄)(Z₂+Z₃) + c₃₄(X₂+X₄)(Z₂+Z₄) = 0
+
+    where Xᵢ=log(zᵢ), Zᵢ=L₂(zᵢ), Wᵢ=L₃(zᵢ).
+
+    INPUT:
+        - ``p`` -- a prime, must be ≡ 1 mod 8
+        - ``prec`` -- p-adic precision
+        - ``depth2_locus`` -- (default: None) the depth-2 locus; computed
+            internally via ``Qzeta8_depth2_locus`` if None
+        - ``d3_coeffs`` -- (default: None) tuple from
+            ``Qzeta8_depth3_coeffs``; computed internally if None
+        - ``z_cache`` -- (default: None) precomputed cache from
+            ``_Qzeta8_build_z_cache``; computed internally if None
+
+    OUTPUT: the depth-3 locus as a list of quadruples of p-adic numbers
+
+    """
+
+    if depth2_locus is None:
+        depth2_locus = Qzeta8_depth2_locus(p, prec)
+    if d3_coeffs is None:
+        d3_coeffs = Qzeta8_depth3_coeffs(p, prec)
+
+    c31, c32, c33, c34 = d3_coeffs
+
+    if z_cache is None:
+        z_cache = _Qzeta8_build_z_cache(depth2_locus, p, prec)
+
+    locus = []
+    for z1, z2, z3, z4 in depth2_locus:
+        X1, Z1, W1 = z_cache[z1]
+        X2, Z2, W2 = z_cache[z2]
+        X3, Z3, W3 = z_cache[z3]
+        X4, Z4, W4 = z_cache[z4]
+
+        test1 = (W1-W2-W3+W4) + c31*(X2+X4)*(Z2+Z3) + c32*(X2-X4)*(Z2+Z4)
+        test2 = (W1-W2+W3-W4) + c33*(X2-X4)*(Z2+Z3) + c34*(X2+X4)*(Z2+Z4)
+
+        if test1 == 0 and test2 == 0:
+            locus.append((z1, z2, z3, z4))
+
+    return locus
+
+
+def Qzeta8_depth4_locus(p, prec, depth3_locus=None, d3_coeffs=None, c4_coeffs=None, z_cache=None):
+    """
+    Compute the depth-4 Chabauty—Kim locus for K = ℚ(ζ₈), S = {(1-ζ₈)}
+    by filtering the depth-3 locus.
+
+    Equations:
+        c₄₁ Wp Xp + c₄₂ Wm Xm + c₄₃ Xm Xp ZZ = Vp
+        c₄₄ Wp Xm + c₄₅ Wm Xp + c₄₆ Xm² ZZ + c₄₇ Xp² ZZ = Vm
+
+    where Xp=X₁+X₃, Xm=X₁-X₃, Wp=∑Wᵢ, Wm=W₁+W₂-W₃-W₄,
+    Vp=∑Vᵢ, Vm=V₁+V₂-V₃-V₄, ZZ=Z₁+Z₂.
+
+    INPUT:
+        - ``p`` -- a prime, must be ≡ 1 mod 8
+        - ``prec`` -- p-adic precision
+        - ``depth3_locus`` -- (default: None) the depth-3 locus; computed
+            internally via ``Qzeta8_depth3_locus`` if None
+        - ``d3_coeffs`` -- (default: None) tuple from
+            ``Qzeta8_depth3_coeffs``; computed internally if None
+        - ``c4_coeffs`` -- (default: None) tuple from
+            ``Qzeta8_depth4_coeffs``; computed internally if None
+        - ``z_cache`` -- (default: None) precomputed cache from
+            ``_Qzeta8_build_z_cache``; extended with L₄ values internally
+
+    OUTPUT: the depth-4 locus as a list of quadruples of p-adic numbers
+
+    """
+
+    if depth3_locus is None:
+        depth3_locus = Qzeta8_depth3_locus(p, prec, d3_coeffs=d3_coeffs)
+    if c4_coeffs is None:
+        c4_coeffs = Qzeta8_depth4_coeffs(p, prec)
+
+    c41, c42, c43, c44, c45, c46, c47 = c4_coeffs
+
+    _, L2, L3, L4 = Ln_functions(4, p, prec)
+
+    # extend z_cache with L4 (reuse if provided, otherwise build from scratch)
+    if z_cache is None:
+        z_cache = _Qzeta8_build_z_cache(depth3_locus, p, prec)
+    z_cache_full = {}
+    for z, vals in z_cache.items():
+        if len(vals) == 3:
+            X, Z, W = vals
+        else:
+            X, Z, W, _ = vals
+        z_cache_full[z] = (X, Z, W, L4(z))
+
+    locus = []
+    for z1, z2, z3, z4 in depth3_locus:
+        X1, Z1, W1, V1 = z_cache_full[z1]
+        X2, Z2, W2, V2 = z_cache_full[z2]
+        X3, Z3, W3, V3 = z_cache_full[z3]
+        X4, Z4, W4, V4 = z_cache_full[z4]
+
+        Xp = X1 + X3;  Xm = X1 - X3
+        Wp = W1+W2+W3+W4;  Wm = W1+W2-W3-W4
+        Vp = V1+V2+V3+V4;  Vm = V1+V2-V3-V4
+        ZZ = Z1 + Z2
+
+        val1 = c41*Wp*Xp + c42*Wm*Xm + c43*Xm*Xp*ZZ - Vp
+        val2 = c44*Wp*Xm + c45*Wm*Xp + c46*Xm^2*ZZ + c47*Xp^2*ZZ - Vm
+
+        if val1 == 0 and val2 == 0:
+            locus.append((z1, z2, z3, z4))
+
+    return locus
 
 
 ############# helper functions #################
