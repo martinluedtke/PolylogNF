@@ -1824,6 +1824,30 @@ def Qzeta8_integral_depth2_locus(p,prec):
 
 ############# K = ℚ(ζ₈), S = {(1-ζ₈)} #################
 
+def Qzeta8_depth1_locus_off_off(p, prec, offdiag_pairs=None):
+    """
+    Compute the "off-off" part of the depth-1 Chabauty—Kim locus
+    X(O_K ⊗ ℤₚ)_{S,1} for K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    This is the finite set of quadruples (z₁,z₂,z₃,z₄) where both
+    (z₁,z₂) and (z₃,z₄) are off-diagonal depth-1 pairs for the imaginary
+    quadratic subfield ℚ(i).
+
+    INPUT:
+        - ``p`` -- a prime
+        - ``prec`` -- p-adic precision
+        - ``offdiag_pairs`` -- (default: None) precomputed list from
+            ``imagquad_stable_depth1_locus_offdiag``
+
+    OUTPUT: the list of quadruples of p-adic numbers
+
+    """
+
+    if offdiag_pairs is None:
+        offdiag_pairs = imagquad_stable_depth1_locus_offdiag(p, prec)
+    return [(z1, z2, z3, z4) for (z1, z2) in offdiag_pairs for (z3, z4) in offdiag_pairs]
+
+
 def _Qzeta8_precompute_series(p, prec):
     """
     Precompute per-residue power series and hash maps for the depth-2
@@ -2104,6 +2128,249 @@ def Qzeta8_depth2_locus(p, prec, Parallel=False):
     on_off = [(z3, z4, z1, z2) for (z1, z2, z3, z4) in off_on]
     off_off = Qzeta8_depth2_locus_off_off(p, prec, sol_pair_data=sol_pair_data, Parallel=Parallel)
     return on_on + off_on + on_off + off_off
+
+
+def Qzeta8_depth2_locus_refined_1_on_on(p, prec, Parallel=False):
+    """
+    Compute the "on-on" part of the (1)-refined depth-2 Chabauty—Kim locus
+    for K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    This is the set of quadruples (z,z,w,w), where (z,w) is in the
+    (1)-refined depth-2 locus for K = ℚ(√2), S = {(√2)}.
+
+    INPUT:
+        - ``p`` -- a prime, must be ≡ 1 mod 8
+        - ``prec`` -- p-adic precision
+        - ``Parallel`` -- (default: False) if True, use parallel computation
+
+    OUTPUT: the locus as a list of quadruples of p-adic numbers
+
+    """
+
+    c2 = Qsqrt2_depth2_coeff(p, prec)
+    return [(z,z,w,w) for (z,w) in realquad_stable_depth2_locus_refined_1(p, prec, c2, Parallel=Parallel)]
+
+
+def Qzeta8_depth2_locus_refined_1_off_on(p, prec, sol_pair_data=None):
+    """
+    Compute the "off-on" part of the (1)-refined depth-2 Chabauty—Kim locus
+    for K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    The refined condition is log(z₁)+log(z₃)=0. For a fixed off-diagonal
+    pair (z₁,z₂), this means z₃ = ζ/z₁ for a Teichmuller root ζ, so the
+    search is finite and no p-adic root finding is needed in this part.
+
+    INPUT:
+        - ``p`` -- a prime, must be ≡ 1 mod 8
+        - ``prec`` -- p-adic precision
+        - ``sol_pair_data`` -- (default: None) precomputed list from
+            ``_Qzeta8_build_sol_pair_data``
+
+    OUTPUT: the locus as a list of quadruples of p-adic numbers
+
+    """
+
+    if sol_pair_data is None:
+        sol_pair_data = _Qzeta8_build_sol_pair_data(p, prec)
+
+    Kp = Qp(p, prec)
+    roots_of_unity = [Kp.teichmuller(i) for i in range(1, p)]
+    _, L2 = Ln_functions(2, p, prec)
+    c2 = Qsqrt2_depth2_coeff(p, prec)
+
+    locus_set = set()
+    z_cache = {}
+    for z1, z2, sum_L2, X1, Y1 in sol_pair_data:
+        for zeta in roots_of_unity:
+            z = zeta / z1
+            if z == 1:
+                continue
+            if (1-z).valuation() > 0:
+                continue
+            if z not in z_cache:
+                z_cache[z] = (log(z), -log(1-z), L2(z))
+            X3, Y3, L2z = z_cache[z]
+            if X1 + X3 != 0:
+                continue
+            if sum_L2 + 2*L2z != 0:
+                continue
+            if sum_L2 == c2 * (X3 * Y1 - X1 * Y3):
+                locus_set.add((z1, z2, z, z))
+    return list(locus_set)
+
+
+def Qzeta8_depth2_locus_refined_1_off_off(p, prec, sol_pair_data=None, Parallel=False):
+    """
+    Compute the "off-off" part of the (1)-refined depth-2 Chabauty—Kim locus
+    for K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    A hash map is used for the two linear matching conditions
+    L₂(z₁)+L₂(z₂)=-(L₂(z₃)+L₂(z₄)) and log(z₁)+log(z₃)=0; only the remaining
+    depth-2 equation is checked on the resulting candidates.
+
+    INPUT:
+        - ``p`` -- a prime, must be ≡ 1 mod 8
+        - ``prec`` -- p-adic precision
+        - ``sol_pair_data`` -- (default: None) precomputed list from
+            ``_Qzeta8_build_sol_pair_data``
+        - ``Parallel`` -- (default: False) if True, use parallel computation
+
+    OUTPUT: the locus as a list of quadruples of p-adic numbers
+
+    """
+
+    if sol_pair_data is None:
+        sol_pair_data = _Qzeta8_build_sol_pair_data(p, prec)
+    c2 = Qsqrt2_depth2_coeff(p, prec)
+
+    pair_map = defaultdict(list)
+    for z3, z4, sum_L2, X3, Y3 in sol_pair_data:
+        pair_map[(-sum_L2, X3)].append((z3, z4, X3, Y3))
+    pair_map = dict(pair_map)
+
+    def _check_pair(z1, z2, sum_L2, X1, Y1):
+        results = []
+        for z3, z4, X3, Y3 in pair_map.get((sum_L2, -X1), []):
+            if sum_L2 == c2 * (X3 * Y1 - X1 * Y3):
+                results.append((z1, z2, z3, z4))
+        return results
+
+    if Parallel:
+        import os
+        @parallel(ncpus=os.cpu_count())
+        def check_offoff_refined_par(z1, z2, sum_L2, X1, Y1):
+            return _check_pair(z1, z2, sum_L2, X1, Y1)
+        locus_set = set()
+        for _, results in check_offoff_refined_par(sol_pair_data):
+            for tup in results:
+                locus_set.add(tup)
+        return list(locus_set)
+
+    locus_set = set()
+    for info in sol_pair_data:
+        for tup in _check_pair(*info):
+            locus_set.add(tup)
+    return list(locus_set)
+
+
+def Qzeta8_depth2_locus_refined_1(p, prec, sol_pair_data=None, Parallel=False):
+    """
+    Compute the (1)-refined depth-2 Chabauty—Kim locus for
+    K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    This is the depth-2 locus together with the refinement condition
+    log(z₁)+log(z₃)=0.
+
+    INPUT:
+        - ``p`` -- a prime, must be ≡ 1 mod 8
+        - ``prec`` -- p-adic precision
+        - ``sol_pair_data`` -- (default: None) precomputed list from
+            ``_Qzeta8_build_sol_pair_data``
+        - ``Parallel`` -- (default: False) if True, use parallel computation
+
+    OUTPUT: the locus as a list of quadruples of p-adic numbers
+
+    """
+
+    if sol_pair_data is None:
+        sol_pair_data = _Qzeta8_build_sol_pair_data(p, prec)
+
+    on_on = Qzeta8_depth2_locus_refined_1_on_on(p, prec, Parallel=Parallel)
+    off_on = Qzeta8_depth2_locus_refined_1_off_on(p, prec, sol_pair_data=sol_pair_data)
+    on_off = [(z3, z4, z1, z2) for (z1, z2, z3, z4) in off_on]
+    off_off = Qzeta8_depth2_locus_refined_1_off_off(p, prec, sol_pair_data=sol_pair_data, Parallel=Parallel)
+    return on_on + off_on + on_off + off_off
+
+
+def Qzeta8_depth2_locus_refined_0(p, prec, sol_pair_data=None, Parallel=False):
+    """
+    Compute the (0)-refined depth-2 Chabauty—Kim locus for
+    K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    This is obtained from the (1)-refined locus by applying z ↦ 1-z.
+
+    INPUT:
+        - ``p`` -- a prime, must be ≡ 1 mod 8
+        - ``prec`` -- p-adic precision
+        - ``sol_pair_data`` -- (default: None) forwarded to
+            ``Qzeta8_depth2_locus_refined_1``
+        - ``Parallel`` -- (default: False) forwarded to the internal call
+
+    OUTPUT: the locus as a list of quadruples of p-adic numbers
+
+    """
+
+    locus_1 = Qzeta8_depth2_locus_refined_1(p, prec, sol_pair_data=sol_pair_data, Parallel=Parallel)
+    return [(1-z1, 1-z2, 1-z3, 1-z4) for (z1, z2, z3, z4) in locus_1]
+
+
+def Qzeta8_depth2_locus_refined_infty(p, prec, sol_pair_data=None, Parallel=False):
+    """
+    Compute the (∞)-refined depth-2 Chabauty—Kim locus for
+    K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    This is obtained from the (1)-refined locus by applying z ↦ 1/(1-z).
+
+    INPUT:
+        - ``p`` -- a prime, must be ≡ 1 mod 8
+        - ``prec`` -- p-adic precision
+        - ``sol_pair_data`` -- (default: None) forwarded to
+            ``Qzeta8_depth2_locus_refined_1``
+        - ``Parallel`` -- (default: False) forwarded to the internal call
+
+    OUTPUT: the locus as a list of quadruples of p-adic numbers
+
+    """
+
+    locus_1 = Qzeta8_depth2_locus_refined_1(p, prec, sol_pair_data=sol_pair_data, Parallel=Parallel)
+    return [(1/(1-z1), 1/(1-z2), 1/(1-z3), 1/(1-z4)) for (z1, z2, z3, z4) in locus_1]
+
+
+def _Qzeta8_refined_locus_from_refined_1(refined_1_locus):
+    """
+    Compute the refined locus from the (1)-refined locus by adding the
+    corresponding 0- and ∞-refined candidates and taking the largest
+    S₃-stable subset.
+
+    INPUT:
+        - ``refined_1_locus`` -- a list of quadruples of p-adic numbers
+
+    OUTPUT: the refined locus as a list of quadruples of p-adic numbers
+
+    """
+
+    candidates = set(refined_1_locus)
+    for z1, z2, z3, z4 in refined_1_locus:
+        candidates.add((1-z1, 1-z2, 1-z3, 1-z4))
+        candidates.add((1/(1-z1), 1/(1-z2), 1/(1-z3), 1/(1-z4)))
+    return list(s3_symmetrize(candidates))
+
+
+def Qzeta8_depth2_locus_refined(p, prec, refined_1_locus=None, Parallel=False):
+    """
+    Compute the depth-2 refined Chabauty—Kim locus
+    X(O_K ⊗ ℤₚ)_{S,2}^{min} for K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    It is obtained from the (1)-refined locus by adjoining its transforms
+    corresponding to the base points 0 and ∞, and then taking the largest
+    S₃-stable subset.
+
+    INPUT:
+        - ``p`` -- a prime, must be ≡ 1 mod 8
+        - ``prec`` -- p-adic precision
+        - ``refined_1_locus`` -- (default: None) a precomputed
+            (1)-refined depth-2 locus
+        - ``Parallel`` -- (default: False) if True, use parallel computation
+
+    OUTPUT: the locus as a list of quadruples of p-adic numbers
+
+    """
+
+    if refined_1_locus is None:
+        sol_pair_data = _Qzeta8_build_sol_pair_data(p, prec)
+        refined_1_locus = Qzeta8_depth2_locus_refined_1(p, prec, sol_pair_data=sol_pair_data, Parallel=Parallel)
+
+    return _Qzeta8_refined_locus_from_refined_1(refined_1_locus)
 
 
 # S3 acts on P^1 \ {0, 1, ∞} by permuting {0, 1, ∞}
@@ -2459,6 +2726,176 @@ def Qzeta8_depth4_locus(p, prec, depth3_locus=None, d3_coeffs=None, c4_coeffs=No
             locus.append((z1, z2, z3, z4))
 
     return locus
+
+
+def Qzeta8_depth3_locus_refined_1(p, prec, depth3_locus=None,
+                                   depth2_locus=None, d3_coeffs=None, z_cache=None):
+    """
+    Compute the (1)-refined depth-3 Chabauty—Kim locus for
+    K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    This is obtained from the depth-3 locus by imposing
+    log(z₁)+log(z₃)=0.
+
+    INPUT:
+        - ``p`` -- a prime, must be ≡ 1 mod 8
+        - ``prec`` -- p-adic precision
+        - ``depth3_locus`` -- (default: None) the depth-3 locus; computed
+            internally via ``Qzeta8_depth3_locus`` if None
+        - ``depth2_locus`` -- (default: None) forwarded to
+            ``Qzeta8_depth3_locus`` when ``depth3_locus`` is None
+        - ``d3_coeffs`` -- (default: None) forwarded to
+            ``Qzeta8_depth3_locus`` when ``depth3_locus`` is None
+        - ``z_cache`` -- (default: None) forwarded to
+            ``Qzeta8_depth3_locus`` when ``depth3_locus`` is None
+
+    OUTPUT: the locus as a list of quadruples of p-adic numbers
+
+    """
+
+    if depth3_locus is None:
+        depth3_locus = Qzeta8_depth3_locus(p, prec, depth2_locus=depth2_locus,
+                                           d3_coeffs=d3_coeffs, z_cache=z_cache)
+    return [sol for sol in depth3_locus if log(sol[0]) + log(sol[2]) == 0]
+
+
+def Qzeta8_depth3_locus_refined_0(p, prec, depth3_locus=None,
+                                   depth2_locus=None, d3_coeffs=None, z_cache=None):
+    """
+    Compute the (0)-refined depth-3 Chabauty—Kim locus for
+    K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    This is obtained from the depth-3 locus by imposing
+    log(1-z₁)+log(1-z₃)=0.
+    """
+
+    if depth3_locus is None:
+        depth3_locus = Qzeta8_depth3_locus(p, prec, depth2_locus=depth2_locus,
+                                           d3_coeffs=d3_coeffs, z_cache=z_cache)
+    return [sol for sol in depth3_locus if log(1-sol[0]) + log(1-sol[2]) == 0]
+
+
+def Qzeta8_depth3_locus_refined_infty(p, prec, depth3_locus=None,
+                                       depth2_locus=None, d3_coeffs=None, z_cache=None):
+    """
+    Compute the (∞)-refined depth-3 Chabauty—Kim locus for
+    K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    This is obtained from the depth-3 locus by imposing
+    (log(z₁)-log(1-z₁))+(log(z₃)-log(1-z₃))=0.
+    """
+
+    if depth3_locus is None:
+        depth3_locus = Qzeta8_depth3_locus(p, prec, depth2_locus=depth2_locus,
+                                           d3_coeffs=d3_coeffs, z_cache=z_cache)
+    return [sol for sol in depth3_locus
+            if log(sol[0]) - log(1-sol[0]) + log(sol[2]) - log(1-sol[2]) == 0]
+
+
+def Qzeta8_depth3_locus_refined(p, prec, refined_0_locus=None,
+                                refined_1_locus=None, refined_infty_locus=None,
+                                depth3_locus=None, depth2_locus=None,
+                                d3_coeffs=None, z_cache=None):
+    """
+    Compute the refined depth-3 Chabauty—Kim locus for
+    K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    It is the union of the refined loci at 0, 1, and ∞.
+    """
+
+    if refined_0_locus is None or refined_1_locus is None or refined_infty_locus is None:
+        if depth3_locus is None:
+            depth3_locus = Qzeta8_depth3_locus(p, prec, depth2_locus=depth2_locus,
+                                               d3_coeffs=d3_coeffs, z_cache=z_cache)
+        if refined_0_locus is None:
+            refined_0_locus = [sol for sol in depth3_locus if log(1-sol[0]) + log(1-sol[2]) == 0]
+        if refined_1_locus is None:
+            refined_1_locus = [sol for sol in depth3_locus if log(sol[0]) + log(sol[2]) == 0]
+        if refined_infty_locus is None:
+            refined_infty_locus = [sol for sol in depth3_locus
+                                   if log(sol[0]) - log(1-sol[0]) + log(sol[2]) - log(1-sol[2]) == 0]
+    return list(set(refined_0_locus).union(set(refined_1_locus)).union(set(refined_infty_locus)))
+
+
+def Qzeta8_depth4_locus_refined_1(p, prec, depth4_locus=None,
+                                   depth3_locus=None, d3_coeffs=None,
+                                   c4_coeffs=None, z_cache=None):
+    """
+    Compute the (1)-refined depth-4 Chabauty—Kim locus for
+    K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    This is obtained from the depth-4 locus by imposing
+    log(z₁)+log(z₃)=0.
+    """
+
+    if depth4_locus is None:
+        depth4_locus = Qzeta8_depth4_locus(p, prec, depth3_locus=depth3_locus,
+                                           d3_coeffs=d3_coeffs,
+                                           c4_coeffs=c4_coeffs, z_cache=z_cache)
+    return [sol for sol in depth4_locus if log(sol[0]) + log(sol[2]) == 0]
+
+
+def Qzeta8_depth4_locus_refined_0(p, prec, depth4_locus=None,
+                                   depth3_locus=None, d3_coeffs=None,
+                                   c4_coeffs=None, z_cache=None):
+    """
+    Compute the (0)-refined depth-4 Chabauty—Kim locus for
+    K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    This is obtained from the depth-4 locus by imposing
+    log(1-z₁)+log(1-z₃)=0.
+    """
+
+    if depth4_locus is None:
+        depth4_locus = Qzeta8_depth4_locus(p, prec, depth3_locus=depth3_locus,
+                                           d3_coeffs=d3_coeffs,
+                                           c4_coeffs=c4_coeffs, z_cache=z_cache)
+    return [sol for sol in depth4_locus if log(1-sol[0]) + log(1-sol[2]) == 0]
+
+
+def Qzeta8_depth4_locus_refined_infty(p, prec, depth4_locus=None,
+                                       depth3_locus=None, d3_coeffs=None,
+                                       c4_coeffs=None, z_cache=None):
+    """
+    Compute the (∞)-refined depth-4 Chabauty—Kim locus for
+    K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    This is obtained from the depth-4 locus by imposing
+    (log(z₁)-log(1-z₁))+(log(z₃)-log(1-z₃))=0.
+    """
+
+    if depth4_locus is None:
+        depth4_locus = Qzeta8_depth4_locus(p, prec, depth3_locus=depth3_locus,
+                                           d3_coeffs=d3_coeffs,
+                                           c4_coeffs=c4_coeffs, z_cache=z_cache)
+    return [sol for sol in depth4_locus
+            if log(sol[0]) - log(1-sol[0]) + log(sol[2]) - log(1-sol[2]) == 0]
+
+
+def Qzeta8_depth4_locus_refined(p, prec, refined_0_locus=None,
+                                refined_1_locus=None, refined_infty_locus=None,
+                                depth4_locus=None, depth3_locus=None,
+                                d3_coeffs=None, c4_coeffs=None, z_cache=None):
+    """
+    Compute the refined depth-4 Chabauty—Kim locus for
+    K = ℚ(ζ₈), S = {(1-ζ₈)}.
+
+    It is the union of the refined loci at 0, 1, and ∞.
+    """
+
+    if refined_0_locus is None or refined_1_locus is None or refined_infty_locus is None:
+        if depth4_locus is None:
+            depth4_locus = Qzeta8_depth4_locus(p, prec, depth3_locus=depth3_locus,
+                                               d3_coeffs=d3_coeffs,
+                                               c4_coeffs=c4_coeffs, z_cache=z_cache)
+        if refined_0_locus is None:
+            refined_0_locus = [sol for sol in depth4_locus if log(1-sol[0]) + log(1-sol[2]) == 0]
+        if refined_1_locus is None:
+            refined_1_locus = [sol for sol in depth4_locus if log(sol[0]) + log(sol[2]) == 0]
+        if refined_infty_locus is None:
+            refined_infty_locus = [sol for sol in depth4_locus
+                                   if log(sol[0]) - log(1-sol[0]) + log(sol[2]) - log(1-sol[2]) == 0]
+    return list(set(refined_0_locus).union(set(refined_1_locus)).union(set(refined_infty_locus)))
 
 
 ############# helper functions #################
