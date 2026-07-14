@@ -2151,7 +2151,7 @@ def Qzeta8_depth2_locus_refined_1_on_on(p, prec, Parallel=False):
     return [(z,z,w,w) for (z,w) in realquad_stable_depth2_locus_refined_1(p, prec, c2, Parallel=Parallel)]
 
 
-def Qzeta8_depth2_locus_refined_1_off_on(p, prec, sol_pair_data=None):
+def Qzeta8_depth2_locus_refined_1_off_on(p, prec, sol_pair_data=None, Parallel=False):
     """
     Compute the "off-on" part of the (1)-refined depth-2 Chabauty—Kim locus
     for K = ℚ(ζ₈), S = {(1-ζ₈)}.
@@ -2165,6 +2165,8 @@ def Qzeta8_depth2_locus_refined_1_off_on(p, prec, sol_pair_data=None):
         - ``prec`` -- p-adic precision
         - ``sol_pair_data`` -- (default: None) precomputed list from
             ``_Qzeta8_build_sol_pair_data``
+        - ``Parallel`` -- (default: False) if True, distribute groups with
+            the same first coordinate over all available CPUs
 
     OUTPUT: the locus as a list of quadruples of p-adic numbers
 
@@ -2177,6 +2179,43 @@ def Qzeta8_depth2_locus_refined_1_off_on(p, prec, sol_pair_data=None):
     roots_of_unity = [Kp.teichmuller(i) for i in range(1, p)]
     _, L2 = Ln_functions(2, p, prec)
     c2 = Qsqrt2_depth2_coeff(p, prec)
+
+    def _check_group(group):
+        results = []
+        z_cache = {}
+        for z1, z2, sum_L2, X1, Y1 in group:
+            for zeta in roots_of_unity:
+                z = zeta / z1
+                if z == 1:
+                    continue
+                if (1-z).valuation() > 0:
+                    continue
+                if z not in z_cache:
+                    z_cache[z] = (log(z), -log(1-z), L2(z))
+                X3, Y3, L2z = z_cache[z]
+                if X1 + X3 != 0:
+                    continue
+                if sum_L2 + 2*L2z != 0:
+                    continue
+                if sum_L2 == c2 * (X3 * Y1 - X1 * Y3):
+                    results.append((z1, z2, z, z))
+        return results
+
+    if Parallel:
+        grouped_data = defaultdict(list)
+        for info in sol_pair_data:
+            grouped_data[info[0]].append(info)
+
+        import os
+        @parallel(ncpus=os.cpu_count())
+        def check_offon_refined_group(group):
+            return _check_group(group)
+
+        locus_set = set()
+        for _, results in check_offon_refined_group([(group,) for group in grouped_data.values()]):
+            for tup in results:
+                locus_set.add(tup)
+        return list(locus_set)
 
     locus_set = set()
     z_cache = {}
@@ -2276,7 +2315,9 @@ def Qzeta8_depth2_locus_refined_1(p, prec, sol_pair_data=None, Parallel=False):
         sol_pair_data = _Qzeta8_build_sol_pair_data(p, prec)
 
     on_on = Qzeta8_depth2_locus_refined_1_on_on(p, prec, Parallel=Parallel)
-    off_on = Qzeta8_depth2_locus_refined_1_off_on(p, prec, sol_pair_data=sol_pair_data)
+    off_on = Qzeta8_depth2_locus_refined_1_off_on(
+        p, prec, sol_pair_data=sol_pair_data, Parallel=Parallel
+    )
     on_off = [(z3, z4, z1, z2) for (z1, z2, z3, z4) in off_on]
     off_off = Qzeta8_depth2_locus_refined_1_off_off(p, prec, sol_pair_data=sol_pair_data, Parallel=Parallel)
     return on_on + off_on + on_off + off_off
