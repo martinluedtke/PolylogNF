@@ -2528,8 +2528,8 @@ def Qzeta8_depth3_coeffs(p, prec):
     S = {(1-ζ₈)}.
 
     The depth-3 equations (divided by logα·logβ) are:
-        (W₁-W₂-W₃+W₄) + c₃₁(X₂+X₄)(Z₂+Z₃) + c₃₂(X₂-X₄)(Z₂+Z₄) = 0
-        (W₁-W₂+W₃-W₄) + c₃₃(X₂-X₄)(Z₂+Z₃) + c₃₄(X₂+X₄)(Z₂+Z₄) = 0
+        W₁-W₂+W₃-W₄ = c₃₁(X₁+X₃)(Z₁+Z₃) + c₃₂(X₁-X₃)(Z₁+Z₄)
+        W₁-W₂-W₃+W₄ = c₃₃(X₁-X₃)(Z₁+Z₃) + c₃₄(X₁+X₃)(Z₁+Z₄)
 
     where Xᵢ=log(zᵢ), Zᵢ=L₂(zᵢ), Wᵢ=L₃(zᵢ).
 
@@ -2563,10 +2563,13 @@ def Qzeta8_depth3_coeffs(p, prec):
     cb1 = -logβ*(L3(p1)-L3(p2)-L3(p3)+L3(p4)) / ((log(p2)-log(p4))*(L2(p2)+L2(p4)))
     cb2 = -logβ*(L3(s1)-L3(s2)+L3(s3)-L3(s4)) / ((log(s2)-log(s4))*(L2(s2)+L2(s3)))
 
-    c31 = ca2 / logα
-    c32 = cb1 / logβ
-    c33 = cb2 / logβ
-    c34 = ca1 / logα
+    # Relative to the former equations, the paper's convention permutes the
+    # coefficients as (c34, c33, c32, c31).  On the depth-2 locus this follows
+    # from X2=X1, X4=X3 and Z1+Z2+Z3+Z4=0.
+    c31 = ca1 / logα
+    c32 = cb2 / logβ
+    c33 = cb1 / logβ
+    c34 = ca2 / logα
 
     return c31, c32, c33, c34
 
@@ -2655,8 +2658,8 @@ def Qzeta8_depth3_locus(p, prec, depth2_locus=None, d3_coeffs=None, z_cache=None
     by filtering the depth-2 locus.
 
     Equations (divided by logα·logβ):
-        (W₁-W₂-W₃+W₄) + c₃₁(X₂+X₄)(Z₂+Z₃) + c₃₂(X₂-X₄)(Z₂+Z₄) = 0
-        (W₁-W₂+W₃-W₄) + c₃₃(X₂-X₄)(Z₂+Z₃) + c₃₄(X₂+X₄)(Z₂+Z₄) = 0
+        W₁-W₂+W₃-W₄ = c₃₁(X₁+X₃)(Z₁+Z₃) + c₃₂(X₁-X₃)(Z₁+Z₄)
+        W₁-W₂-W₃+W₄ = c₃₃(X₁-X₃)(Z₁+Z₃) + c₃₄(X₁+X₃)(Z₁+Z₄)
 
     where Xᵢ=log(zᵢ), Zᵢ=L₂(zᵢ), Wᵢ=L₃(zᵢ).
 
@@ -2691,8 +2694,10 @@ def Qzeta8_depth3_locus(p, prec, depth2_locus=None, d3_coeffs=None, z_cache=None
         X3, Z3, W3 = z_cache[z3]
         X4, Z4, W4 = z_cache[z4]
 
-        test1 = (W1-W2-W3+W4) + c31*(X2+X4)*(Z2+Z3) + c32*(X2-X4)*(Z2+Z4)
-        test2 = (W1-W2+W3-W4) + c33*(X2-X4)*(Z2+Z3) + c34*(X2+X4)*(Z2+Z4)
+        test1 = ((W1-W2+W3-W4)
+                 - c31*(X1+X3)*(Z1+Z3) - c32*(X1-X3)*(Z1+Z4))
+        test2 = ((W1-W2-W3+W4)
+                 - c33*(X1-X3)*(Z1+Z3) - c34*(X1+X3)*(Z1+Z4))
 
         if test1 == 0 and test2 == 0:
             locus.append((z1, z2, z3, z4))
