@@ -1,3 +1,4 @@
+# from https://github.com/steffenmueller/LinQC
 load("Solve_p-adic_systems.sage")
 
 def two_variable_padic_system_solver(G, H, p, prec1, prec2):

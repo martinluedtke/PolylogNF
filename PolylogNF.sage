@@ -1,18 +1,36 @@
+"""
+This file contains code to compute various Chabauty—Kim loci over imaginary and real 
+quadratic fields and over ℚ(ζ₈). The associated papers are:
+
+* [LL26]: X. Li and M. Lüdtke,
+  "Polylogarithmic Chabauty—Kim loci over number fields",
+  https://arxiv.org/abs/2608.20615
+
+* [KLL26]: M. Kim, X. Li, M. Lüdtke, 
+  "Nonabelian Chabauty for the Thrice-punctured Line over Cyclotomic Fields",
+  https://arxiv.org/abs/2609.01128
+
+AUTHORS:
+    Xiang Li
+    Martin Lüdtke
+
+"""
+
 
 # from https://github.com/martinluedtke/RefinedCK
 load("RefinedCK.sage")
 load("Zproots.sage")
 
-# from https://github.com/steffenmueller/LinQC
-# enhanced version: optimised two_variable_padic_system_solver that switches
-# from naive lifting to Hensel/Newton for nonsingular roots (see Appendix A
-# of [BBBM19])
+# requires "Solve_p-adic_systems.sage" from https://github.com/steffenmueller/LinQC
 load("Solve_p-adic_systems_enhanced.sage")
 
 from collections import defaultdict
 
 
 ############# K imaginary quadratic, S Galois-stable of size 1 #################
+
+# Equations for the Chabauty—Kim loci X(O_K ⊗ ℤₚ)_{S,PL,n} for 1 ≤ n ≤ 4 are derived
+# in Theorem 8.2 of [LL26].
 
 def imagquad_stable_depth1_locus_offdiag(p,prec):
     """
@@ -24,7 +42,7 @@ def imagquad_stable_depth1_locus_offdiag(p,prec):
         log(1-z₁) = log(1-z₂)
 
     The off-diagonal solutions are ((1-η)/(ζ-η), ζ * (1-η)/(ζ-η)) where ζ,η
-    are roots of unity with ζ,η ≠ 1 and ζ ≠ η.
+    are roots of unity with ζ,η ≠ 1 and ζ ≠ η, see Lemma 8.4 of [LL26].
 
     INPUT:
         - ``p`` -- a prime
@@ -45,6 +63,7 @@ def imagquad_stable_depth1_locus_offdiag(p,prec):
                 z2 = ζ*z1
                 offdiag_pairs.append((z1,z2))
     return offdiag_pairs
+
 
 
 def imagquad_stable_depth2_locus_offdiag(p, prec):
@@ -88,7 +107,6 @@ def imagquad_stable_depth2_locus_offdiag(p, prec):
                 if L2_vals[0] + L2_vals[1] == 0:
                     offdiag_pairs.append((z1,z2))
     return offdiag_pairs
-
 
 
 def imagquad_stable_depth2_locus_diag(p,prec):
@@ -176,8 +194,8 @@ def imagquad_stable_depth3_locus_offdiag(p,prec,c3):
                 
                 # z_i mod p and root of unity in the residue disc of z_i (i=1,2)
                 zs = [z1,z2]
-                residues = [lift(z)%p for z in [z1,z2]]
-                ζs = [Kp.teichmuller(z) for z in [z1,z2]]
+                residues = [lift(z)%p for z in zs]
+                ζs = [Kp.teichmuller(z) for z in zs]
 
                 # check whether equations in depth 2 and 3 are satisfied
                 L2_vals = [eval_poly(L2_series[residues[i]], (zs[i]-ζs[i])/p).add_bigoh(prec) for i in range(2)]
@@ -226,6 +244,7 @@ def imagquad_stable_depth3_locus(p,prec,c3):
     diag_pairs = [(z,z) for z in imagquad_stable_depth3_locus_diag(p,prec)]
     offdiag_pairs = imagquad_stable_depth3_locus_offdiag(p,prec,c3)
     return diag_pairs + offdiag_pairs
+
 
 
 def imagquad_stable_depth4_locus_offdiag(p,prec,c3,c4):
@@ -323,7 +342,8 @@ def imagquad_stable_depth4_locus_diag(p,prec,c4):
         if depth4_holds:
             solutions.append(z)
     return solutions
-        
+
+
 def imagquad_stable_depth4_locus(p,prec,c3,c4):
     """
     Compute the Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,PL,4} for 
@@ -356,7 +376,11 @@ def imagquad_stable_depth4_locus(p,prec,c3,c4):
     return diag_pairs + offdiag_pairs
 
 
+
 #------------ refined CK loci -----------------
+
+# Refined equations for X(O_K ⊗ ℤₚ)_{S,PL,n}^{(1)} for any n ≥ 1 are derived
+# in Theorem 8.24 of [LL26].
 
 def imagquad_stable_depth1_locus_refined_1(p,prec):
     """
@@ -389,6 +413,7 @@ def imagquad_stable_depth1_locus_refined_1(p,prec):
         pairs.append((ζ,ζ^(-1)))
     return pairs
 
+
 def imagquad_stable_depth1_locus_refined_0(p,prec):
     """
     Compute the depth-1 refined Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,1}^{(0)}
@@ -412,6 +437,7 @@ def imagquad_stable_depth1_locus_refined_0(p,prec):
     # locus is obtained from the (1)-refined locus via z ↦ 1-z
     return [(1-z1,1-z2) for (z1,z2) in imagquad_stable_depth1_locus_refined_1(p,prec)]
 
+
 def imagquad_stable_depth1_locus_refined_infty(p,prec):
     """
     Compute the depth-1 refined Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,1}^{(∞)}
@@ -434,6 +460,7 @@ def imagquad_stable_depth1_locus_refined_infty(p,prec):
 
     # locus is obtained from the (1)-refined locus via z ↦ 1/(1-z)
     return [(1/(1-z1),1/(1-z2)) for (z1,z2) in imagquad_stable_depth1_locus_refined_1(p,prec)]
+
 
 def imagquad_stable_depth1_locus_refined(p,prec):
     """
@@ -459,6 +486,8 @@ def imagquad_stable_depth1_locus_refined(p,prec):
             # ζ6-solutions are in all three loci, don't add them repeatedly
             pairs.append((z1,z2))
     return pairs
+
+
 
 def imagquad_stable_depth2_locus_refined_1(p,prec):
     """
@@ -514,6 +543,8 @@ def imagquad_stable_depth2_locus_refined_0(p,prec):
     # locus is obtained from the (1)-refined locus via z ↦ 1-z
     return [(1-z1,1-z2) for (z1,z2) in imagquad_stable_depth2_locus_refined_1(p,prec)]
 
+
+
 def imagquad_stable_depth2_locus_refined_infty(p,prec):
     """
     Compute the depth-2 refined Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,2}^{(∞)}
@@ -536,6 +567,8 @@ def imagquad_stable_depth2_locus_refined_infty(p,prec):
     
     # locus is obtained from the (1)-refined locus via z ↦ 1/(1-z)
     return [(1/(1-z1),1/(1-z2)) for (z1,z2) in imagquad_stable_depth2_locus_refined_1(p,prec)]
+
+
 
 def imagquad_stable_depth2_locus_refined(p,prec):
     """
@@ -710,6 +743,7 @@ def imagquad_stable_depth3_locus_refined(p,prec,c3):
     return pairs
 
 
+
 def imagquad_stable_depth4_locus_refined_1(p,prec):
     """
     Compute the depth-4 refined Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{S,PL,4}^{(1)}
@@ -871,7 +905,9 @@ def imagquad_stable_depth4_locus_refined(p,prec,c3,c4):
     return pairs
 
 
+
 #------------ computing coefficients -----------------
+
 
 def imagquad_stable_coeffs_from_known_sol(z1,z2):
     """
@@ -884,7 +920,7 @@ def imagquad_stable_coeffs_from_known_sol(z1,z2):
         L₄(z₁) + L₄(z₂) = c₄*log(z₁)*(L₃(z₁) + L₃(z₂))
     
     If one knows a solution (z₁,z₂) with log(z₁), L₂(z₁), L₃(z₁) + L₃(z₂) ≠ 0,
-    we can solve for the coefficients c₃ and c₄.
+    we can solve for the coefficients c₃ and c₄, see Lemma 8.13 of [LL26].
 
     INPUT:
         - ``z1,z2`` - p-adic numbers such that (z₁,z₂) satisfies the equations
@@ -924,6 +960,7 @@ def Qzeta3_coeffs(p, prec):
     ζ3 = Kp.primitive_root_of_unity(3)
     return imagquad_stable_coeffs_from_known_sol(1-ζ3, 1-1/ζ3)
 
+
 def Qi_coeffs(p,prec):
     """
     The p-adic coefficients c₃,c₄ appearing in the depth 3 and 4 equations
@@ -948,7 +985,12 @@ def Qi_coeffs(p,prec):
     return imagquad_stable_coeffs_from_known_sol(1-ζ4, 1-1/ζ4)
 
 
+
+
 ############# K real quadratic, S empty #################
+
+# Equations for the Chabauty—Kim loci X(O_K ⊗ ℤₚ)_{∅,PL,n} for 1 ≤ n ≤ 4 are derived
+# in Theorem 9.1 of [LL26].
 
 def realquad_integral_depth1_locus(p,prec):
     """
@@ -988,6 +1030,8 @@ def realquad_integral_depth1_locus(p,prec):
                 locus += [(z1,z2), (z2,z1)]
     return locus
 
+
+
 def realquad_integral_depth2_locus(p,prec):
     """
     Compute the depth-2 Chabauty—Kim locus X(O_K ⊗ ℤₚ)_{∅,2}
@@ -1022,6 +1066,7 @@ def realquad_integral_depth2_locus(p,prec):
 
 # locus in depth 3 is the same as in depth 2
 realquad_integral_depth3_locus = realquad_integral_depth2_locus
+
 
 
 def realquad_integral_depth4_locus(p,prec,c41,c42):
@@ -1078,6 +1123,7 @@ def realquad_integral_depth4_locus(p,prec,c41,c42):
     return locus
 
 
+
 #------------ computing coefficients -----------------
 
 def realquad_integral_depth4_coeffs_from_known_sol(z1,z2):
@@ -1085,10 +1131,18 @@ def realquad_integral_depth4_coeffs_from_known_sol(z1,z2):
     Computes the coefficients c_{4,1} and c_{4,2} in the depth 4 equations
     for X(O_K ⊗ ℤₚ)_{S,PL,4} for K real quadratic, S=∅. 
     The coefficients are used as input for ``realquad_integral_depth4_locus``.
+    This requires a known solution, which is only available in the case K = ℚ(√5),
+    see Lemma 9.7 of [LL26].
 
     The equations are:
         L₄(z₁) + L₄(z₂) = c_{4,1} log(z₁)(L₃(z₁) - L₃(z₂))
         L₄(z₁) - L₄(z₂) = c_{4,2} log(z₁)(L₃(z₁) + L₃(z₂))
+
+    INPUT:
+        - ``z1,z2`` - p-adic numbers such that (z₁,z₂) satisfies the equations
+    
+    OUTPUT: the pair ``(c_{4,1},c_{4,2})`` of p-adic coefficients
+
     """
 
     p = parent(z1).prime()
@@ -1096,7 +1150,7 @@ def realquad_integral_depth4_coeffs_from_known_sol(z1,z2):
     _,L2,L3,L4 = Ln_functions(4,p,prec)
     c41 = (L4(z1) + L4(z2))/(log(z1)*(L3(z1) - L3(z2)))
     c42 = (L4(z1) - L4(z2))/(log(z1)*(L3(z1) + L3(z2)))
-    return [c41, c42]
+    return c41, c42
 
 
 def Qsqrt5_integral_coeffs(p,prec):
@@ -1112,7 +1166,7 @@ def Qsqrt5_integral_coeffs(p,prec):
         - ``p`` --  a prime
         - ``prec`` -- p-adic precision
     
-    OUTPUT: the list of p-adic coefficients [c_{4,1},c_{4,2}]
+    OUTPUT: the pair of p-adic coefficients (c_{4,1},c_{4,2})
     
     """
 
@@ -1126,8 +1180,9 @@ def Qsqrt5_integral_coeffs(p,prec):
 
 def check_Qsqrt5_period_conjecture(p,prec=10):
     """
-    Confirm that c_{σ₃}, c_{χ₃} ≠ 0 in ℚₚ by checking that L₃(z) + L₃(σz)
-    L₃(z) - L₃(σz) are nonzero on the integral point (-1+√5)/2.
+    Confirm that c_{σ₃}, c_{χ₃} ≠ 0 in ℚₚ by checking that L₃(z) + L₃(σz) and
+    L₃(z) - L₃(σz) are nonzero on the integral point (-1+√5)/2. 
+    This uses Lemma 9.7 of [LL26].
 
     INPUT:
         - ``p`` - a prime which is ±1 mod 5
@@ -1171,6 +1226,9 @@ def Qsqrt2_integral_coeffs(p,prec):
 
 
 ############# K real quadratic, S Galois-stable of size 1 #################
+
+# Equations for the Chabauty—Kim loci X(O_K ⊗ ℤₚ)_{S,PL,n} for 1 ≤ n ≤ 4 are derived
+# in Theorem 9.9 of [LL26].
 
 def realquad_stable_depth2_locus(p, prec, c2, Parallel=False):
     """
@@ -1218,7 +1276,6 @@ def realquad_stable_depth2_locus(p, prec, c2, Parallel=False):
                 coeff_prec = min(prec,prec+c2.valuation())
                 L,double_roots = Zp2roots(f_series,g_series,coeff_prec)
                 if double_roots:
-                    # print(double_roots,L) # debug
                     raise PrecisionError("Hensel lifting failed: functions have a double root or precision is too low")    
                 pairs += [(ζ1+p*s1,ζ2+p*s2) for (s1,s2) in L]
         return pairs
@@ -1238,7 +1295,6 @@ def realquad_stable_depth2_locus(p, prec, c2, Parallel=False):
     tasks = [(r1, r2) for r1 in range(2, p) for r2 in range(2, p)]
     for _, (ζ1, ζ2, L, double_roots) in _solve_pair(tasks):
         if double_roots:
-            # print(double_roots,L) # debug
             raise PrecisionError("Hensel lifting failed: functions have a double root or precision is too low")
         pairs += [(ζ1+p*s1, ζ2+p*s2) for (s1, s2) in L]
     return pairs
@@ -1326,9 +1382,10 @@ def realquad_stable_depth4_locus(p, prec, c2, c4, depth2_locus=None, Parallel=Fa
 
 
 
-
-
 #------------ refined CK loci -----------------
+
+# Equations for the refined Chabauty—Kim loci X(O_K ⊗ ℤₚ)_{S,PL,n}^{(1)} for 1 ≤ n ≤ 4 are derived
+# in Theorem 9.12 of [LL26].
 
 def realquad_stable_depth2_locus_refined_1(p, prec, c2, Parallel=False):
     """
@@ -1507,7 +1564,10 @@ def realquad_stable_depth4_locus_refined_1(p,prec,c2,c4):
             locus.append((z1,z2))
     return locus
 
+
+
 #------------ computing coefficients -----------------
+
 
 def realquad_stable_depth2_coeff_from_known_sol(z1,z2):
     """
@@ -1518,7 +1578,7 @@ def realquad_stable_depth2_coeff_from_known_sol(z1,z2):
     ``realquad_stable_depth2_locus`` and ``realquad_stable_depth4_locus``.
 
     If one knows a solution (z₁,z₂) with (log(z₁) Li₁(z₂) - log(z₂) Li₁(z₁)) ≠ 0,
-    one can solve for c₂.
+    one can solve for c₂, see Lemma 9.10(a) of [LL26].
 
     INPUT:
         - ``z1,z2`` - p-adic numbers such that (z₁,z₂) satisfies the equations
@@ -1534,6 +1594,22 @@ def realquad_stable_depth2_coeff_from_known_sol(z1,z2):
 
 
 def Qsqrt2_depth2_coeff(p,prec):
+    """
+    The p-adic coefficient c₂ appearing in the depth 2 equation for the Chabauty—Kim 
+    locus X(O_K ⊗ ℤₚ)_{S,2}, where K = ℚ(√2), S = {(√2)}.
+    The prime p must be ±1 mod 8.
+
+    The coefficients are computed via ``realquad_stable_depth2_coeff_from_known_sol``
+    using the known solution (√2,-√2).
+
+    INPUT:
+        - ``p`` --  a prime congruent to ±1 mod 8
+        - ``prec`` -- p-adic precision
+    
+    OUTPUT: the coefficient ``c2`` for the depth 2 equation
+
+    """
+
     if p%8 != 1 and p%8 != 7:
         raise ValueError("p must be ±1 mod 8")
     Kp = Qp(p,prec)
@@ -1549,12 +1625,12 @@ def realquad_stable_depth4_coeffs_from_known_sols_1(sols):
 
     Each known solution (z₁,z₂) gives a linear equation for the coefficients.
     We need three known solutions for which the 3x3 matrix describing the
-    linear system of equations is invertible.
+    linear system of equations is invertible, see Lemma 9.10(b) in [LL26].
 
     INPUT:
         - ``sols`` - a list of three pairs (z1,z2) of p-adic numbers
     
-    OUTPUT: the list of p-adic coefficients c_{4,1}, c_{4,2}, c_{4,3}
+    OUTPUT: the tuple of p-adic coefficients (c_{4,1}, c_{4,2}, c_{4,3})
 
     """
 
@@ -1570,7 +1646,7 @@ def realquad_stable_depth4_coeffs_from_known_sols_1(sols):
     if M.determinant() == 0:
         raise ValueError("Cannot determine coefficients: matrix not invertible")
     coeffs = M.solve_right(rhs_vector)
-    return list(coeffs)
+    return tuple(coeffs)
 
 
 def realquad_stable_depth4_coeffs_from_known_sols_2(sols):
@@ -1581,12 +1657,12 @@ def realquad_stable_depth4_coeffs_from_known_sols_2(sols):
 
     Each known solution (z₁,z₂) gives a linear equation for the coefficients.
     We need four known solutions for which the 4x4 matrix describing the
-    linear system of equations is invertible.
+    linear system of equations is invertible, see Lemma 9.10(c) in [LL26].
 
     INPUT:
         - ``sols`` - a list of four pairs (z1,z2) of p-adic numbers
     
-    OUTPUT: the list of p-adic coefficients c_{4,4},...,c_{4,7}
+    OUTPUT: the tuple of p-adic coefficients (c_{4,4},...,c_{4,7})
 
     """
 
@@ -1603,7 +1679,7 @@ def realquad_stable_depth4_coeffs_from_known_sols_2(sols):
     if M.determinant() == 0:
         raise ValueError("Cannot determine coefficients: matrix not invertible")
     coeffs = M.solve_right(rhs_vector)
-    return list(coeffs)
+    return tuple(coeffs)
 
 
 def Qsqrt2_depth4_coeffs(p,prec):
@@ -1620,7 +1696,7 @@ def Qsqrt2_depth4_coeffs(p,prec):
         - ``p`` --  a prime
         - ``prec`` -- p-adic precision
     
-    OUTPUT: the list of p-adic coefficients c_{4,1},...,c_{4,7}
+    OUTPUT: the tuple of p-adic coefficients (c_{4,1},...,c_{4,7})
     
     """
 
@@ -1651,7 +1727,7 @@ def realquad_stable_depth4_refined_1_coeffs_from_known_sols_1(sols):
     INPUT:
         - ``sols`` - a list of two pairs (z1,z2) of p-adic numbers
     
-    OUTPUT: the list of p-adic coefficients c_{4,2}, c_{4,8}
+    OUTPUT: the pair of p-adic coefficients (c_{4,2}, c_{4,8})
 
     """
 
@@ -1663,7 +1739,7 @@ def realquad_stable_depth4_refined_1_coeffs_from_known_sols_1(sols):
     if M.determinant() == 0:
         raise ValueError("Cannot determine coefficients: matrix not invertible")
     coeffs = M.solve_right(rhs_vector)
-    return list(coeffs)
+    return tuple(coeffs)
 
 
 def realquad_stable_depth4_refined_1_coeffs_from_known_sols_2(sols):
@@ -1682,7 +1758,7 @@ def realquad_stable_depth4_refined_1_coeffs_from_known_sols_2(sols):
     INPUT:
         - ``sols`` - a list of two pairs (z1,z2) of p-adic numbers
     
-    OUTPUT: the list of p-adic coefficients c_{4,4}, c_{4,9}
+    OUTPUT: the pair of p-adic coefficients (c_{4,4}, c_{4,9})
 
     """
 
@@ -1694,7 +1770,7 @@ def realquad_stable_depth4_refined_1_coeffs_from_known_sols_2(sols):
     if M.determinant() == 0:
         raise ValueError("Cannot determine coefficients: matrix not invertible")
     coeffs = M.solve_right(rhs_vector)
-    return list(coeffs)
+    return tuple(coeffs)
 
 
 def Qsqrt2_depth4_refined_1_coeffs(p,prec):
@@ -1712,7 +1788,7 @@ def Qsqrt2_depth4_refined_1_coeffs(p,prec):
         - ``p`` --  a prime
         - ``prec`` -- p-adic precision
     
-    OUTPUT: the list of p-adic coefficients [c42, c48, c44, c49]
+    OUTPUT: the tuple of p-adic coefficients (c42, c48, c44, c49)
     
     """
 
@@ -1823,6 +1899,9 @@ def Qzeta8_integral_depth2_locus(p,prec):
 
 
 ############# K = ℚ(ζ₈), S = {(1-ζ₈)} #################
+
+# Equations for the Chabauty—Kim loci X(O_K ⊗ ℤₚ)_{S,\PL,n} for 1 ≤ n ≤ 4
+# are derived in Theorem 1.1 of [KLL26].
 
 def Qzeta8_depth1_locus_off_off(p, prec, offdiag_pairs=None):
     """
@@ -2130,6 +2209,10 @@ def Qzeta8_depth2_locus(p, prec, Parallel=False):
     return on_on + off_on + on_off + off_off
 
 
+
+# ---------------- refined loci ---------------------
+
+
 def Qzeta8_depth2_locus_refined_1_on_on(p, prec, Parallel=False):
     """
     Compute the "on-on" part of the (1)-refined depth-2 Chabauty—Kim locus
@@ -2414,7 +2497,7 @@ def Qzeta8_depth2_locus_refined(p, prec, refined_1_locus=None, Parallel=False):
     return _Qzeta8_refined_locus_from_refined_1(refined_1_locus)
 
 
-# S3 acts on P^1 \ {0, 1, ∞} by permuting {0, 1, ∞}
+# S3 acts on ℙ^1 \ {0, 1, ∞} by permuting {0, 1, ∞}
 s3_funcs = [
     lambda z: z,           # identity
     lambda z: 1/z,         # (0 ∞)
@@ -2964,20 +3047,6 @@ def S_unit_solutions(K,S):
         else:
             s_unit_sols += [z,1-z]
     return s_unit_sols
-
-
-def S3_orbit(z):
-    # {2,-1,1/2} and {ζ_6, ζ_6^{-1}} are orbits with nontrivial S3-stabiliser
-    if z == -1:
-        return [z, 1-z, 1/(1-z)]
-    elif z == 2:
-        return [z, 1-z, 1/z]
-    elif z == 1/2:
-        return [z, 1/z, 1-1/z]
-    elif z^6 == 1 and z^2 != 1 and z^3 != 1:
-        return [z,1/z]
-    else:
-        return [z, 1-z, 1/z, 1/(1-z), (z-1)/z, z/(z-1)]
 
 
 def projection(tuples):
